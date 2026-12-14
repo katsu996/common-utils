@@ -7,14 +7,8 @@ const {
   showAvailableCommands,
 } = require("../ui/display");
 const { getExistingProjectConfigSelection } = require("../ui/prompts");
-const { installDependencies } = require("../services/project");
-const {
-  CONFIG_FILES,
-  checkConfigFileStatus,
-  applyConfigFile,
-  updateGitignore,
-  collectDependencies,
-} = require("../config-files");
+const { installDependencies, applyConfigFiles } = require("../services/project");
+const { checkConfigFileStatus, updateGitignore, collectDependencies } = require("../config-files");
 const { updatePackageJsonExisting } = require("../package");
 const { globalOptions } = require("../utils/global-options");
 const { handleError } = require("../utils/errors");
@@ -32,9 +26,8 @@ function createUpdateCommand(dependencies = {}) {
     showAvailableCommandsFn = showAvailableCommands,
     getExistingProjectConfigSelectionFn = getExistingProjectConfigSelection,
     installDependenciesFn = installDependencies,
-    configFiles = CONFIG_FILES,
     checkConfigFileStatusFn = checkConfigFileStatus,
-    applyConfigFileFn = applyConfigFile,
+    applyConfigFilesFn = applyConfigFiles,
     updateGitignoreFn = updateGitignore,
     collectDependenciesFn = collectDependencies,
     updatePackageJsonExistingFn = updatePackageJsonExisting,
@@ -59,43 +52,22 @@ function createUpdateCommand(dependencies = {}) {
         return;
       }
 
+      const projectDir = processRef.cwd();
+      const existingIds = new Set(fileStatus.filter((file) => file.exists).map((file) => file.id));
       const otherConfigs = selectedConfigs.filter((id) => id !== "gitignore");
-      const results = [];
-      for (const configId of otherConfigs) {
-        const configFile = configFiles.find((file) => file.id === configId);
-        if (configFile) {
-          const fileInfo = fileStatus.find((file) => file.id === configId);
-          const result = applyConfigFileFn(configFile, processRef.cwd());
-          result.wasExisting = !!fileInfo?.exists;
-          results.push(result);
-        }
-      }
+      const results = applyConfigFilesFn(projectDir, otherConfigs, existingIds);
 
       if (selectedConfigs.includes("gitignore")) {
-        const gitignoreResult = updateGitignoreFn(processRef.cwd(), otherConfigs);
-        if (gitignoreResult.success) {
-          results.push({
-            success: true,
-            file: ".gitignore",
-            wasExisting: true,
-          });
-        } else {
-          results.push({
-            success: false,
-            file: ".gitignore",
-            error: gitignoreResult.error,
-            wasExisting: true,
-          });
-        }
+        const { success, error } = updateGitignoreFn(projectDir, otherConfigs);
+        const result = { success, file: ".gitignore", wasExisting: true };
+        if (!success) result.error = error;
+        results.push(result);
       }
 
-      const newlyAddedConfigs = otherConfigs.filter((configId) => {
-        const fileInfo = fileStatus.find((file) => file.id === configId);
-        return !fileInfo?.exists;
-      });
+      const newlyAddedConfigs = otherConfigs.filter((id) => !existingIds.has(id));
       if (newlyAddedConfigs.length > 0) {
         const dependenciesToInstall = collectDependenciesFn(newlyAddedConfigs);
-        await installDependenciesFn(processRef.cwd(), dependenciesToInstall);
+        await installDependenciesFn(projectDir, dependenciesToInstall);
         const packageUpdateResult = updatePackageJsonExistingFn(newlyAddedConfigs);
         if (
           packageUpdateResult?.success &&
