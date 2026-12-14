@@ -22,7 +22,6 @@ describe("config files edge cases", () => {
       config: null,
       dryRun: false,
       skipInstall: false,
-      skipGitignore: false,
     });
     if (originalDirectory) process.chdir(originalDirectory);
     if (temporaryDirectory) fs.rmSync(temporaryDirectory, { recursive: true, force: true });

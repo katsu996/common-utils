@@ -96,7 +96,6 @@ describe("config and package edge cases", () => {
       dryRun: false,
       skipInstall: false,
       config: null,
-      skipGitignore: false,
     });
     if (originalDirectory) process.chdir(originalDirectory);
     if (temporaryDirectory) fs.rmSync(temporaryDirectory, { recursive: true, force: true });

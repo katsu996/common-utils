@@ -40,21 +40,6 @@ describe("config file definitions", () => {
     });
   });
 
-  it("各 contentModifier がテンプレート内容をそのまま返す", () => {
-    const filesWithModifier = CONFIG_FILES.filter((file) => file.contentModifier);
-
-    expect(filesWithModifier.map((file) => file.id)).toEqual([
-      "typescript",
-      "biome",
-      "oxc",
-      "vite",
-      "vitest",
-    ]);
-    for (const file of filesWithModifier) {
-      expect(file.contentModifier("sample-content")).toBe("sample-content");
-    }
-  });
-
   it("設定別の依存関係とスクリプトを正しく定義する", () => {
     const byId = Object.fromEntries(CONFIG_FILES.map((file) => [file.id, file]));
 
@@ -63,7 +48,11 @@ describe("config file definitions", () => {
       scripts: { "type-check": "tsc --noEmit" },
     });
     expect(byId.biome.scripts).toMatchObject({ lint: "biome lint ." });
-    expect(byId.oxc.scripts).toMatchObject({ lint: "oxlint" });
+    expect(byId.oxc).toMatchObject({
+      destination: "oxlint.json",
+      dependencies: ["oxlint", "oxfmt"],
+      scripts: { lint: "oxlint", format: "oxfmt --write ." },
+    });
     expect(byId.vitest).toMatchObject({
       dependencies: ["vitest", "@vitest/coverage-v8"],
       scripts: { test: "vitest", "test:coverage": "vitest --coverage" },

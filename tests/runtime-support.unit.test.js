@@ -134,7 +134,6 @@ describe("list command and common state", () => {
       config: null,
       dryRun: false,
       skipInstall: false,
-      skipGitignore: false,
     });
   });
 
@@ -151,7 +150,6 @@ describe("list command and common state", () => {
       config: ["typescript"],
       dryRun: true,
       skipInstall: true,
-      skipGitignore: true,
     });
     setGlobalOptions({ dryRun: false });
 
@@ -159,7 +157,6 @@ describe("list command and common state", () => {
       config: ["typescript"],
       dryRun: false,
       skipInstall: true,
-      skipGitignore: true,
     });
   });
 
