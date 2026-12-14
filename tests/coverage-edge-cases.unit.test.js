@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
-import os from "node:os";
+import { createTempDirectory } from "./temp-directory";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -87,7 +87,6 @@ describe("prompt edge cases", () => {
 });
 
 describe("config and package edge cases", () => {
-  let temporaryDirectory;
   let originalDirectory;
 
   afterEach(() => {
@@ -96,15 +95,13 @@ describe("config and package edge cases", () => {
       dryRun: false,
       skipInstall: false,
       config: null,
-      skipGitignore: false,
     });
     if (originalDirectory) process.chdir(originalDirectory);
-    if (temporaryDirectory) fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
   it("gitignore の読み込み失敗を未存在として扱う", () => {
     originalDirectory = process.cwd();
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-gitignore-"));
+    const temporaryDirectory = createTempDirectory();
     fs.writeFileSync(path.join(temporaryDirectory, ".gitignore"), "# 設定ファイル\n");
     process.chdir(temporaryDirectory);
     const originalReadFileSync = fs.readFileSync;
@@ -123,7 +120,7 @@ describe("config and package edge cases", () => {
   });
 
   it("dry-run 時に既存設定ファイルを更新対象として報告する", () => {
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-apply-"));
+    const temporaryDirectory = createTempDirectory();
     const source = path.join(temporaryDirectory, "source.txt");
     const destination = path.join(temporaryDirectory, "target.txt");
     fs.writeFileSync(source, "content");
@@ -142,7 +139,7 @@ describe("config and package edge cases", () => {
 
   it("scripts のない package.json に既存設定スクリプトを追加する", () => {
     originalDirectory = process.cwd();
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "coverage-package-"));
+    const temporaryDirectory = createTempDirectory();
     fs.writeFileSync(
       path.join(temporaryDirectory, "package.json"),
       JSON.stringify({ name: "demo", version: "1.0.0" }),

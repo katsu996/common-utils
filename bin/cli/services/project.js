@@ -71,14 +71,14 @@ function createProjectService(dependencies = {}) {
     logRef.success("依存関係のインストールが完了しました");
   }
 
-  function applyConfigFiles(projectDir, selectedConfigs) {
+  function applyConfigFiles(projectDir, selectedConfigs, existingIds) {
     const results = [];
     const normalConfigs = selectedConfigs.filter((id) => id !== "gitignore");
     for (const configId of normalConfigs) {
       const configFile = configFiles.find((file) => file.id === configId);
       if (configFile) {
         const result = applyConfigFileFn(configFile, projectDir);
-        results.push(result);
+        results.push(existingIds ? { ...result, wasExisting: existingIds.has(configId) } : result);
       }
     }
     return results;

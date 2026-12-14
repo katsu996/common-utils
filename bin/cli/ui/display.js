@@ -1,8 +1,7 @@
 const { intro, outro, log } = require("@clack/prompts");
 const { theme } = require("./theme");
-const { CONFIG_FILES } = require("../config-files-data");
+const { CONFIG_FILES, packageRoot } = require("../config-files-data");
 const { globalOptions } = require("../utils/global-options");
-const { packageRoot } = require("../config-files-data");
 
 function getPackageVersion() {
   try {
@@ -35,28 +34,24 @@ function showConfigFileStatus(fileStatus) {
   }
 }
 
+function showSuccessfulFiles(files, action) {
+  const tense = globalOptions.dryRun ? "される" : "された";
+  log.success(`${action}${tense}ファイル:`);
+  for (const file of files) {
+    const prefix = file.dryRun ? `${theme.warning("[DRY RUN]")} ` : "";
+    console.log(`  ${prefix}${theme.success("✓")} ${file.file}`);
+  }
+}
+
 function showResults(results) {
   const successFiles = results.filter((r) => r.success);
   const updatedFiles = successFiles.filter((r) => r.wasExisting);
   const createdFiles = successFiles.filter((r) => !r.wasExisting);
   const failedFiles = results.filter((r) => !r.success);
 
-  if (updatedFiles.length > 0) {
-    log.success(globalOptions.dryRun ? "更新されるファイル:" : "更新されたファイル:");
-    for (const r of updatedFiles) {
-      const prefix = r.dryRun ? `${theme.warning("[DRY RUN]")} ` : "";
-      console.log(`  ${prefix}${theme.success("✓")} ${r.file}`);
-    }
-  }
-
-  if (createdFiles.length > 0) {
-    if (updatedFiles.length > 0) console.log();
-    log.success(globalOptions.dryRun ? "作成されるファイル:" : "作成されたファイル:");
-    for (const r of createdFiles) {
-      const prefix = r.dryRun ? `${theme.warning("[DRY RUN]")} ` : "";
-      console.log(`  ${prefix}${theme.success("✓")} ${r.file}`);
-    }
-  }
+  if (updatedFiles.length > 0) showSuccessfulFiles(updatedFiles, "更新");
+  if (updatedFiles.length > 0 && createdFiles.length > 0) console.log();
+  if (createdFiles.length > 0) showSuccessfulFiles(createdFiles, "作成");
 
   if (failedFiles.length > 0) {
     console.log();

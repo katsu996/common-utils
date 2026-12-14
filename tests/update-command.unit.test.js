@@ -20,9 +20,10 @@ function createDependencies(overrides = {}) {
     showAvailableCommandsFn: vi.fn(),
     getExistingProjectConfigSelectionFn: vi.fn().mockResolvedValue(["typescript", "gitignore"]),
     installDependenciesFn: vi.fn().mockResolvedValue(undefined),
-    configFiles: [{ id: "typescript", filename: "tsconfig.json" }],
     checkConfigFileStatusFn: vi.fn().mockReturnValue([{ id: "typescript", exists: false }]),
-    applyConfigFileFn: vi.fn().mockReturnValue({ success: true, file: "tsconfig.json" }),
+    applyConfigFilesFn: vi
+      .fn()
+      .mockReturnValue([{ success: true, file: "tsconfig.json", wasExisting: false }]),
     updateGitignoreFn: vi.fn().mockReturnValue({ success: true }),
     collectDependenciesFn: vi.fn().mockReturnValue(["typescript", "@types/node"]),
     updatePackageJsonExistingFn: vi.fn().mockReturnValue({
@@ -52,7 +53,7 @@ describe("updateCommand", () => {
     await createUpdateCommand(dependencies)();
 
     expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
-    expect(dependencies.applyConfigFileFn).not.toHaveBeenCalled();
+    expect(dependencies.applyConfigFilesFn).not.toHaveBeenCalled();
     expect(dependencies.outroFn).not.toHaveBeenCalled();
   });
 
@@ -62,7 +63,7 @@ describe("updateCommand", () => {
     await createUpdateCommand(dependencies)();
 
     expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
-    expect(dependencies.applyConfigFileFn).not.toHaveBeenCalled();
+    expect(dependencies.applyConfigFilesFn).not.toHaveBeenCalled();
     expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
     expect(dependencies.handleErrorFn).not.toHaveBeenCalled();
     expect(dependencies.outroFn).not.toHaveBeenCalled();
@@ -71,9 +72,10 @@ describe("updateCommand", () => {
   it("新規設定と gitignore を適用し、必要な依存関係を導入する", async () => {
     await createUpdateCommand(dependencies)();
 
-    expect(dependencies.applyConfigFileFn).toHaveBeenCalledWith(
-      { id: "typescript", filename: "tsconfig.json" },
+    expect(dependencies.applyConfigFilesFn).toHaveBeenCalledWith(
       "/workspace",
+      ["typescript"],
+      new Set(),
     );
     expect(dependencies.updateGitignoreFn).toHaveBeenCalledWith("/workspace", ["typescript"]);
     expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"]);
@@ -90,6 +92,19 @@ describe("updateCommand", () => {
     expect(dependencies.outroFn).toHaveBeenCalledWith("設定が完了しました!");
   });
 
+  it("既存と新規が混在する場合は新規分だけ依存関係とスクリプトを追加する", async () => {
+    dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript", "vitest"]);
+    dependencies.checkConfigFileStatusFn.mockReturnValue([
+      { id: "typescript", exists: true },
+      { id: "vitest", exists: false },
+    ]);
+    await createUpdateCommand(dependencies)();
+
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["vitest"]);
+    expect(dependencies.updatePackageJsonExistingFn).toHaveBeenCalledWith(["vitest"]);
+    expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
+  });
+
   it("既存の設定だけを選択した場合は依存関係を再導入しない", async () => {
     dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript"]);
     dependencies.checkConfigFileStatusFn.mockReturnValue([{ id: "typescript", exists: true }]);
@@ -98,13 +113,16 @@ describe("updateCommand", () => {
 
     expect(dependencies.installDependenciesFn).not.toHaveBeenCalled();
     expect(dependencies.updatePackageJsonExistingFn).not.toHaveBeenCalled();
-    expect(dependencies.showResultsFn).toHaveBeenCalledWith([
-      { success: true, file: "tsconfig.json", wasExisting: true },
-    ]);
+    expect(dependencies.applyConfigFilesFn).toHaveBeenCalledWith(
+      "/workspace",
+      ["typescript"],
+      new Set(["typescript"]),
+    );
   });
 
   it("gitignore 更新の失敗を結果として表示する", async () => {
     dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["gitignore"]);
+    dependencies.applyConfigFilesFn.mockReturnValue([]);
     dependencies.updateGitignoreFn.mockReturnValue({
       success: false,
       error: "write failed",

@@ -2,11 +2,11 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { log } = require("@clack/prompts");
 const pc = require("picocolors");
 
 const { globalOptions } = require("./utils/global-options");
 const { CONFIG_FILES, packageRoot } = require("./config-files-data");
+const { hasGitignoreSection, updateGitignore } = require("./gitignore");
 
 function getLibraryVersions() {
   try {
@@ -43,26 +43,10 @@ function validateConfigIds(configIds) {
 
 function checkConfigFileStatus() {
   return CONFIG_FILES.map((file) => {
-    if (file.id === "gitignore") {
-      const gitignorePath = path.join(process.cwd(), file.destination);
-      const exists = fs.existsSync(gitignorePath);
-      if (exists) {
-        try {
-          const content = fs.readFileSync(gitignorePath, "utf8");
-          return {
-            ...file,
-            exists: content.includes("# 設定ファイル"),
-          };
-        } catch {
-          return { ...file, exists: false };
-        }
-      }
-      return { ...file, exists: false };
-    }
-    return {
-      ...file,
-      exists: fs.existsSync(path.join(process.cwd(), file.destination)),
-    };
+    const destination = path.join(process.cwd(), file.destination);
+    const exists =
+      file.id === "gitignore" ? hasGitignoreSection(destination) : fs.existsSync(destination);
+    return { ...file, exists };
   });
 }
 
@@ -99,102 +83,6 @@ function applyConfigFile(file, projectDir = process.cwd()) {
     return { success: true, file: destination };
   } catch (error) {
     return { success: false, file: destination, error: error.message };
-  }
-}
-
-function getExistingGitignorePatterns(gitignoreContent) {
-  const existingPatterns = new Set();
-  const lines = gitignoreContent.split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed && !trimmed.startsWith("#")) {
-      existingPatterns.add(trimmed);
-    }
-  }
-  return existingPatterns;
-}
-
-function addPatternsToGitignore(content, newPatterns) {
-  const hasConfigSection = content.includes("# 設定ファイル");
-
-  if (!hasConfigSection) {
-    const separator = content && !content.endsWith("\n") ? "\n" : "";
-    return `${content}${separator}\n# 設定ファイル\n${newPatterns.join("\n")}\n`;
-  }
-
-  const sectionIndex = content.indexOf("# 設定ファイル");
-
-  const afterSection = content.substring(sectionIndex);
-  const nextSectionMatch = afterSection.match(/\n# [^\n]/);
-  const sectionEnd = nextSectionMatch ? sectionIndex + nextSectionMatch.index : content.length;
-
-  const sectionContent = content.substring(sectionIndex, sectionEnd);
-  const patternText = newPatterns.join("\n");
-  const newline = sectionContent.endsWith("\n") ? "" : "\n";
-
-  return `${content.substring(0, sectionEnd)}${newline}${patternText}\n${content.substring(sectionEnd)}`;
-}
-
-function getTemplateGitignore() {
-  try {
-    const templateGitignorePath = path.join(packageRoot, ".gitignore.template");
-    if (fs.existsSync(templateGitignorePath)) {
-      return fs.readFileSync(templateGitignorePath, "utf8");
-    }
-  } catch (error) {
-    console.warn(`警告: .gitignoreテンプレートの読み込みに失敗しました: ${error.message}`);
-  }
-  return "";
-}
-
-function updateGitignore(projectDir, selectedConfigs) {
-  try {
-    const gitignorePath = path.join(projectDir, ".gitignore");
-    const gitignoreExists = fs.existsSync(gitignorePath);
-    let gitignoreContent = "";
-
-    if (gitignoreExists) {
-      gitignoreContent = fs.readFileSync(gitignorePath, "utf8");
-    } else {
-      gitignoreContent = getTemplateGitignore();
-    }
-
-    const configFilePatterns = selectedConfigs
-      .filter((configId) => configId !== "gitignore")
-      .map((configId) => {
-        const configFile = CONFIG_FILES.find((f) => f.id === configId);
-        return configFile?.destination;
-      })
-      .filter(Boolean);
-
-    const existingPatterns = getExistingGitignorePatterns(gitignoreContent);
-
-    const newPatterns = configFilePatterns.filter((pattern) => !existingPatterns.has(pattern));
-
-    if (newPatterns.length > 0 || !gitignoreExists) {
-      if (globalOptions.dryRun) {
-        log.info(
-          newPatterns.length > 0
-            ? `[DRY RUN] .gitignoreに設定ファイルを追加します: ${newPatterns.join(", ")}`
-            : "[DRY RUN] .gitignoreテンプレートから新規作成します",
-        );
-        return { success: true, added: newPatterns, dryRun: true };
-      }
-
-      const updatedContent =
-        newPatterns.length > 0
-          ? addPatternsToGitignore(gitignoreContent, newPatterns)
-          : gitignoreContent;
-      fs.writeFileSync(gitignorePath, updatedContent, "utf8");
-      if (newPatterns.length > 0) {
-        log.success(`.gitignoreに設定ファイルを追加しました: ${newPatterns.join(", ")}`);
-      }
-      return { success: true, added: newPatterns };
-    }
-
-    return { success: true, added: [] };
-  } catch (error) {
-    return { success: false, error: error.message };
   }
 }
 

@@ -103,6 +103,23 @@ describe("project service", () => {
     );
   });
 
+  it("更新前の状態に基づいて選択順に作成と更新を区別する", () => {
+    dependencies.configFiles.push({ id: "vite", filename: "vite.config.ts" });
+    dependencies.applyConfigFileFn.mockImplementation(({ filename }) => ({
+      success: true,
+      file: filename,
+    }));
+    const results = createProjectService(dependencies).applyConfigFiles(
+      "/workspace/app",
+      ["vite", "typescript"],
+      new Set(["typescript"]),
+    );
+    expect(results).toEqual([
+      { success: true, file: "vite.config.ts", wasExisting: false },
+      { success: true, file: "tsconfig.json", wasExisting: true },
+    ]);
+  });
+
   it("gitignore と未知の設定 ID を除外して既知の設定のみ適用する", () => {
     const service = createProjectService(dependencies);
 

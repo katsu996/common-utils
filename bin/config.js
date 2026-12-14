@@ -9,16 +9,12 @@ const { updateCommand } = require("./cli/commands/update");
 const { listCommand } = require("./cli/commands/list");
 const packageJson = require("../package.json");
 
-function defaultSetupProcessHandlers() {
-  setupProcessHandlers();
-}
-
 function createProgram(dependencies = {}) {
   const {
     fsModule = fs,
     pathModule = path,
     programRef = program,
-    setupProcessHandlersFn = defaultSetupProcessHandlers,
+    setupProcessHandlersFn = setupProcessHandlers,
     setGlobalOptionsFn = setGlobalOptions,
     initCommandFn = initCommand,
     updateCommandFn = updateCommand,

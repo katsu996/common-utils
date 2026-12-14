@@ -14,9 +14,6 @@ const CONFIG_FILES = [
     scripts: {
       "type-check": "tsc --noEmit",
     },
-    contentModifier: (content) => {
-      return content;
-    },
   },
   {
     id: "biome",
@@ -32,9 +29,6 @@ const CONFIG_FILES = [
       format: "biome format --write .",
       "format:check": "biome format .",
     },
-    contentModifier: (content) => {
-      return content;
-    },
   },
   {
     id: "oxc",
@@ -47,9 +41,6 @@ const CONFIG_FILES = [
       "lint:fix": "oxlint --fix",
       format: "oxfmt --write .",
       "format:check": "oxfmt --check .",
-    },
-    contentModifier: (content) => {
-      return content;
     },
   },
   {
@@ -67,9 +58,6 @@ const CONFIG_FILES = [
     destination: "vite.config.ts",
     dependencies: ["vite"],
     scripts: {},
-    contentModifier: (content) => {
-      return content;
-    },
   },
   {
     id: "vitest",
@@ -81,9 +69,6 @@ const CONFIG_FILES = [
       test: "vitest",
       "test:watch": "vitest --watch",
       "test:coverage": "vitest --coverage",
-    },
-    contentModifier: (content) => {
-      return content;
     },
   },
   {

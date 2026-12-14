@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
-import os from "node:os";
+import { createTempDirectory } from "./temp-directory";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -18,13 +18,12 @@ describe("package utilities", () => {
 
   beforeEach(() => {
     originalDirectory = process.cwd();
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "package-unit-"));
+    temporaryDirectory = createTempDirectory();
   });
 
   afterEach(() => {
     process.chdir(originalDirectory);
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
-    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
   it("package.json の有無とプロジェクト名を取得する", () => {
@@ -50,6 +49,8 @@ describe("package utilities", () => {
 
   it("プロジェクト名を検証する", () => {
     expect(packageUtils.validateProjectName("")).toBeUndefined();
+    expect(packageUtils.validateProjectName(null)).toBeUndefined();
+    expect(packageUtils.validateProjectName("invalid@name")).toBeDefined();
     expect(packageUtils.validateProjectName("a".repeat(256))).toBe(
       "プロジェクト名は255文字以内で入力してください",
     );
@@ -63,6 +64,7 @@ describe("package utilities", () => {
     writePackageJson(temporaryDirectory, {
       name: "demo-project",
       version: "1.0.0",
+      type: "commonjs",
       dependencies: { commander: "15.0.0", shared: "workspace:*" },
       devDependencies: { vite: "^8.2.1" },
       scripts: { existing: "node existing.js" },
@@ -79,6 +81,7 @@ describe("package utilities", () => {
       existing: "node existing.js",
       "type-check": "tsc --noEmit",
     });
+    expect(updated.type).toBe("commonjs");
     expect(updated.dependencies.commander).toBe("15.0.0");
     expect(updated.dependencies.shared).toBe("workspace:*");
     expect(updated.devDependencies.vite).toBe("^8.2.1");

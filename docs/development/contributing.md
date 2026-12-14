@@ -58,6 +58,7 @@ common-utils/
 │       ├── utils/        # 横断的ユーティリティ (errors / global-options)
 │       ├── config-files-data.js  # 設定ファイル定義
 │       ├── config-files.js       # 設定ファイル操作
+│       ├── gitignore.js          # .gitignore の設定セクション判定・更新
 │       └── package.js    # package.json 操作
 ├── tests/                # テストファイル
 │   ├── math.test.ts      # 数学関数のテスト
