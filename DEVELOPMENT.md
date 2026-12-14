@@ -99,7 +99,7 @@ pnpm publish
 │       │   ├── update.js  # katsu-config update
 │       │   └── list.js    # katsu-config list
 │       ├── services/      # ビジネスロジック
-│       │   └── project.js # Vite作成・依存インストール
+│       │   └── project.js # Vite作成・設定の一括適用・依存インストール
 │       ├── ui/            # UI表現レイヤー
 │       │   ├── theme.js   # picocolors カラーテーマ（一元管理）
 │       │   ├── spinner.js # Ora ローディングスピナーラッパー
@@ -110,13 +110,15 @@ pnpm publish
 │       │   └── global-options.js # グローバルオプション状態
 │       ├── config-files.js       # 設定ファイル操作
 │       ├── config-files-data.js  # 設定ファイル定義データ
+│       ├── gitignore.js          # .gitignoreの設定セクション判定・更新
 │       └── package.js            # package.json操作
 ├── dist/                  # ビルドファイル（自動生成）
 ├── src/                   # ソースコード
 │   ├── index.ts           # メインエクスポートファイル
 │   └── math.ts            # 数学ユーティリティ
 ├── tests/                 # テストファイル
-│   ├── config.test.js     # CLI設定テスト
+│   ├── config.test.js     # CLIを子プロセスで実行する統合テスト
+│   ├── temp-directory.js  # テストごとの一時ディレクトリ作成・削除
 │   └── math.test.ts       # 数学ユーティリティテスト
 ├── biome.base.jsonc       # 共有用Biome設定
 ├── biome.jsonc            # プロジェクト用Biome設定
