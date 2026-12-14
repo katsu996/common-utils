@@ -1,8 +1,8 @@
 const { text, select, multiselect, isCancel, cancel } = require("@clack/prompts");
 const { theme } = require("./theme");
-const { CONFIG_FILES } = require("../config-files-data");
 const { globalOptions } = require("../utils/global-options");
-const { validateConfigIds } = require("../config-files");
+const { CONFIG_FILES, validateConfigIds } = require("../config-files");
+const { validateProjectName } = require("../package");
 
 function createPrompts(dependencies = {}) {
   const {
@@ -17,111 +17,67 @@ function createPrompts(dependencies = {}) {
     validateConfigIdsFn = validateConfigIds,
   } = dependencies;
 
+  function cancelled(value) {
+    if (!isCancelFn(value)) return false;
+    cancelFn(themeModule.warning("設定をキャンセルしました"));
+    return true;
+  }
+
   async function getProjectNameInput() {
     const result = await textFn({
       message: "プロジェクト名を入力してください",
       placeholder: "my-project",
       defaultValue: "my-project",
-      validate: (value) => {
-        if (!value || value.trim().length === 0) return undefined;
-        if (value.length > 255) return "プロジェクト名は255文字以内で入力してください";
-        if (!/^[a-zA-Z0-9-_]+$/.test(value))
-          return "プロジェクト名は英数字とハイフン、アンダースコアのみ使用可能です";
-        return undefined;
-      },
+      validate: validateProjectName,
     });
-    if (isCancelFn(result)) {
-      cancelFn(themeModule.warning("設定をキャンセルしました"));
-      return undefined;
-    }
+    if (cancelled(result)) return undefined;
     return result?.trim() || "my-project";
   }
 
-  function getNonLinterConfigs() {
-    return configFiles.filter((file) => file.id !== "oxc" && file.id !== "biome");
-  }
+  async function getConfigFileSelection(fileStatus) {
+    if (globalOptionsRef.config) {
+      validateConfigIdsFn(globalOptionsRef.config);
+      return globalOptionsRef.config;
+    }
 
-  async function getLinterSelection(existingLinter) {
-    const result = await selectFn({
+    const existing = new Set(fileStatus?.filter((file) => file.exists).map((file) => file.id));
+    const isLinter = (file) => file.id === "oxc" || file.id === "biome";
+    const existingLinter = configFiles.find((file) => isLinter(file) && existing.has(file.id));
+    const linter = await selectFn({
       message: "使用するLinter, Formatterを選択してください",
       options: [
         { value: "oxc", label: "OXC設定 (oxlint.json)" },
         { value: "biome", label: "Biome設定 (biome.jsonc)" },
         { value: null, label: "使用しない" },
       ],
-      initialValue: existingLinter || "oxc",
+      initialValue: existingLinter?.id || "oxc",
     });
-    if (isCancelFn(result)) {
-      cancelFn(themeModule.warning("設定をキャンセルしました"));
-      return undefined;
-    }
-    return result;
-  }
+    if (cancelled(linter) || linter === undefined) return null;
 
-  async function getConfigFileSelection() {
-    if (globalOptionsRef.config) {
-      validateConfigIdsFn(globalOptionsRef.config);
-      return globalOptionsRef.config;
-    }
-    const linter = await getLinterSelection();
-    if (linter === undefined) return null;
-
-    const otherConfigs = getNonLinterConfigs();
-    const selectedOthers = await multiselectFn({
-      message: `適用する設定ファイルを選択してください（複数選択可）\n${themeModule.muted("Spaceキーで選択/選択解除、Enterキーで確定")}`,
-      options: otherConfigs.map((file) => ({
-        value: file.id,
-        label: file.label,
+    const otherConfigs = configFiles.filter((file) => !isLinter(file));
+    const message = fileStatus
+      ? "更新・追加する設定ファイルを選択してください"
+      : "適用する設定ファイルを選択してください（複数選択可）";
+    const selected = await multiselectFn({
+      message: `${message}\n${themeModule.muted("Spaceキーで選択/選択解除、Enterキーで確定")}`,
+      options: otherConfigs.map(({ id, label }) => ({
+        value: id,
+        label: fileStatus
+          ? label.replace("設定", existing.has(id) ? "設定を更新" : "設定を追加")
+          : label,
       })),
-      initialValues: otherConfigs.map((file) => file.id),
-    });
-    if (isCancelFn(selectedOthers)) {
-      cancelFn(themeModule.warning("設定をキャンセルしました"));
-      return null;
-    }
-    return linter ? [...selectedOthers, linter] : selectedOthers;
-  }
-
-  async function getExistingProjectConfigSelection(fileStatus) {
-    if (globalOptionsRef.config) {
-      validateConfigIdsFn(globalOptionsRef.config);
-      return globalOptionsRef.config;
-    }
-
-    const existingLinter = configFiles.find(
-      (file) =>
-        (file.id === "oxc" || file.id === "biome") &&
-        fileStatus.find((status) => status.id === file.id)?.exists,
-    );
-    const linter = await getLinterSelection(existingLinter?.id || null);
-    if (linter === undefined) return null;
-
-    const otherConfigs = getNonLinterConfigs();
-    const selectedOthers = await multiselectFn({
-      message: `更新・追加する設定ファイルを選択してください\n${themeModule.muted("Spaceキーで選択/選択解除、Enterキーで確定")}`,
-      options: otherConfigs.map((file) => {
-        const fileInfo = fileStatus.find((status) => status.id === file.id);
-        const action = fileInfo?.exists ? "更新" : "追加";
-        return {
-          value: file.id,
-          label: file.label.replace(/設定/, `設定を${action}`),
-        };
-      }),
       initialValues: otherConfigs
-        .filter((file) => fileStatus.find((status) => status.id === file.id)?.exists)
-        .map((file) => file.id),
+        .filter(({ id }) => !fileStatus || existing.has(id))
+        .map(({ id }) => id),
     });
-    if (isCancelFn(selectedOthers)) {
-      cancelFn(themeModule.warning("設定をキャンセルしました"));
-      return null;
-    }
-    return linter ? [...selectedOthers, linter] : selectedOthers;
+    if (cancelled(selected)) return null;
+    return linter ? [...selected, linter] : selected;
   }
 
   return {
     getProjectNameInput,
     getConfigFileSelection,
-    getExistingProjectConfigSelection,
+    getExistingProjectConfigSelection: getConfigFileSelection,
   };
 }
 

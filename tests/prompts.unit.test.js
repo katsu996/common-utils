@@ -47,7 +47,6 @@ describe("prompts", () => {
   });
 
   it("プロジェクト名入力のキャンセルを通知して undefined を返す", async () => {
-    const { createPrompts } = require("../bin/cli/ui/prompts");
     const cancelled = Symbol("cancelled");
     dependencies.textFn.mockResolvedValue(cancelled);
     dependencies.isCancelFn.mockImplementation((value) => value === cancelled);
@@ -62,6 +61,7 @@ describe("prompts", () => {
     await prompts.getProjectNameInput();
     const validate = dependencies.textFn.mock.calls[0][0].validate;
 
+    expect(validate("a".repeat(255))).toBeUndefined();
     expect(validate("a".repeat(256))).toBe("プロジェクト名は255文字以内で入力してください");
     expect(validate("invalid name")).toBe(
       "プロジェクト名は英数字とハイフン、アンダースコアのみ使用可能です",
@@ -123,7 +123,13 @@ describe("prompts", () => {
       expect.objectContaining({ initialValue: "biome" }),
     );
     expect(dependencies.multiselectFn).toHaveBeenCalledWith(
-      expect.objectContaining({ initialValues: ["typescript"] }),
+      expect.objectContaining({
+        initialValues: ["typescript"],
+        options: [
+          { value: "typescript", label: "TypeScript設定を更新" },
+          { value: "vite", label: "Vite設定を追加" },
+        ],
+      }),
     );
   });
 });
