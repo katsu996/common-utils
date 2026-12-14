@@ -40,7 +40,9 @@ describe("display", () => {
       { success: false, file: "failed.json", error: "write failed" },
     ]);
 
-    expect(logSpy).toHaveBeenCalled();
+    expect(logSpy.mock.calls.flat().join("\n")).toMatch(
+      /existing\.json[\s\S]*new\.json[\s\S]*failed\.json: write failed/,
+    );
   });
 
   it("dry-run の結果とプロジェクト結果を表示する", () => {
@@ -61,7 +63,7 @@ describe("display", () => {
       { success: true, scripts: { test: "vitest" } },
     );
 
-    expect(logSpy).toHaveBeenCalled();
+    expect(logSpy.mock.calls.flat().join("\n")).toMatch(/\[DRY RUN\].*preview\.json/);
   });
 
   it("利用可能なコマンド、完了メッセージ、バージョンを表示する", () => {
