@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
-import os from "node:os";
+import { createTempDirectory } from "./temp-directory";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -8,24 +8,19 @@ const require = createRequire(import.meta.url);
 const { setGlobalOptions } = require("../bin/cli/utils/global-options");
 const configFiles = require("../bin/cli/config-files");
 
-function createTemporaryDirectory() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "config-files-unit-"));
-}
-
 describe("config files", () => {
   let temporaryDirectory;
   let originalDirectory;
 
   beforeEach(() => {
     originalDirectory = process.cwd();
-    temporaryDirectory = createTemporaryDirectory();
+    temporaryDirectory = createTempDirectory();
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
   });
 
   afterEach(() => {
     process.chdir(originalDirectory);
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
-    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
   it("ライブラリバージョンを取得し、設定 ID を検証する", () => {
@@ -149,6 +144,14 @@ describe("config files", () => {
       "type-check": "tsc --noEmit",
       test: "vitest",
     });
+  });
+
+  it("OXC の依存関係をパッケージのバージョンで収集する", () => {
+    const versions = configFiles.getLibraryVersions();
+    expect(configFiles.collectDependencies(["oxc"])).toEqual([
+      `oxlint@${versions.oxlint}`,
+      `oxfmt@${versions.oxfmt}`,
+    ]);
   });
 
   it("バージョン不明の依存関係はエラーとして報告する", () => {

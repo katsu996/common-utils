@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
-import os from "node:os";
+import { createTempDirectory } from "./temp-directory";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -18,13 +18,12 @@ describe("package utilities", () => {
 
   beforeEach(() => {
     originalDirectory = process.cwd();
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "package-unit-"));
+    temporaryDirectory = createTempDirectory();
   });
 
   afterEach(() => {
     process.chdir(originalDirectory);
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
-    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
   it("package.json の有無とプロジェクト名を取得する", () => {
@@ -50,6 +49,8 @@ describe("package utilities", () => {
 
   it("プロジェクト名を検証する", () => {
     expect(packageUtils.validateProjectName("")).toBeUndefined();
+    expect(packageUtils.validateProjectName(null)).toBeUndefined();
+    expect(packageUtils.validateProjectName("invalid@name")).toBeDefined();
     expect(packageUtils.validateProjectName("a".repeat(256))).toBe(
       "プロジェクト名は255文字以内で入力してください",
     );
