@@ -55,54 +55,30 @@ function mergeScripts(packageJson, selectedScripts) {
 }
 
 function updatePackageJsonExisting(selectedConfigs) {
-  try {
-    const packageJsonPath = path.join(process.cwd(), "package.json");
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
-
-    const selectedScripts = collectScripts(selectedConfigs);
-
-    if (!packageJson.scripts) {
-      packageJson.scripts = {};
-    }
-
-    const { scripts, skipped } = mergeScripts(packageJson, selectedScripts);
-
-    if (globalOptions.dryRun) {
-      log.info("[DRY RUN] package.jsonにスクリプトを追加します");
-      return { success: true, scripts, skipped, dryRun: true };
-    }
-
-    fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2));
-    log.success("package.jsonにスクリプトを追加しました");
-
-    return { success: true, scripts, skipped };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
+  return applyPackageScripts(selectedConfigs, { isNew: false });
 }
 
 function updatePackageJson(projectDir, selectedConfigs) {
+  return applyPackageScripts(selectedConfigs, { isNew: true, projectDir });
+}
+
+function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
   try {
-    const packageJsonPath = path.join(projectDir, "package.json");
+    const packageJsonPath = path.join(isNew ? projectDir : process.cwd(), "package.json");
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
 
-    const selectedScripts = collectScripts(selectedConfigs);
-
-    if (!packageJson.scripts) {
-      packageJson.scripts = {};
-    }
-
-    const { scripts, skipped } = mergeScripts(packageJson, selectedScripts);
-
-    packageJson.type = "module";
+    packageJson.scripts ||= {};
+    const { scripts, skipped } = mergeScripts(packageJson, collectScripts(selectedConfigs));
+    if (isNew) packageJson.type = "module";
+    const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
 
     if (globalOptions.dryRun) {
-      log.info("[DRY RUN] package.jsonにスクリプトとESモジュール設定を追加します");
+      log.info(`[DRY RUN] package.jsonに${changes}を追加します`);
       return { success: true, scripts, skipped, dryRun: true };
     }
 
     fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2));
-    log.success("package.jsonにスクリプトとESモジュール設定を追加しました");
+    log.success(`package.jsonに${changes}を追加しました`);
 
     return { success: true, scripts, skipped };
   } catch (error) {
