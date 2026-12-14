@@ -282,19 +282,21 @@ describe("config.js（インタラクティブCLI）", () => {
     });
   });
 
-  describe("エラーハンドリング", () => {
-    it("SIGINTハンドラが実装されている", () => {
-      const errorsPath = path.resolve(__dirname, "..", "bin", "cli", "utils", "errors.js");
-      const content = fs.readFileSync(errorsPath, "utf-8");
-      expect(content).toContain("SIGINT");
-      expect(content).toContain("設定をキャンセルしました");
-    });
-
-    it("setupProcessHandlersがconfig.jsで呼び出されている", () => {
-      const configPath = path.resolve(__dirname, "..", "bin", "config.js");
-      const content = fs.readFileSync(configPath, "utf-8");
-      expect(content).toContain("setupProcessHandlers()");
-    });
+  it("既存設定を更新し、新規設定のスクリプトだけを追加する", async () => {
+    createPackageJson(tempDir);
+    fs.writeFileSync(path.join(tempDir, "tsconfig.json"), "{}");
+    const result = await runKatsuConfig(
+      ["update", "-c", "typescript,vitest", "--skip-install"],
+      tempDir,
+    );
+    expect(result.code).toBe(0);
+    expect(fs.readFileSync(path.join(tempDir, "tsconfig.json"), "utf8")).not.toBe("{}");
+    expect(configFileExists(tempDir, "vitest.config.ts")).toBe(true);
+    expect(configFileExists(tempDir, ".gitignore")).toBe(false);
+    const pkg = JSON.parse(fs.readFileSync(path.join(tempDir, "package.json"), "utf8"));
+    expect(pkg.scripts.test).toBe("vitest");
+    expect(pkg.scripts).not.toHaveProperty("type-check");
+    expect(pkg).not.toHaveProperty("type");
   });
 
   describe("CRIコマンド処理", () => {
@@ -581,16 +583,14 @@ describe("config.js（インタラクティブCLI）", () => {
         try {
           createPackageJson(testDir);
           const result = await runKatsuConfig(
-            ["-c", "typescript,biome,vitest", "--skip-install"],
+            ["-c", "typescript,biome,vitest,gitignore", "--skip-install"],
             testDir,
           );
           expect(result.code).toBe(0);
-          if (configFileExists(testDir, ".gitignore")) {
-            const gitignoreContent = fs.readFileSync(path.join(testDir, ".gitignore"), "utf-8");
-            expect(gitignoreContent).toContain("tsconfig.json");
-            expect(gitignoreContent).toContain("biome.jsonc");
-            expect(gitignoreContent).toContain("vitest.config.ts");
-          }
+          const content = fs.readFileSync(path.join(testDir, ".gitignore"), "utf-8");
+          expect(content).toContain("tsconfig.json");
+          expect(content).toContain("biome.jsonc");
+          expect(content).toContain("vitest.config.ts");
         } finally {
           cleanupDirectory(testDir);
         }

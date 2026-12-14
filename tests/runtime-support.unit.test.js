@@ -117,6 +117,7 @@ describe("error handlers", () => {
     ]);
 
     registrations.SIGINT();
+    expect(dependencies.cancelFn).toHaveBeenCalledWith("warning:設定をキャンセルしました");
     expect(dependencies.processRef.exit).toHaveBeenCalledWith(0);
 
     registrations.uncaughtException(new Error("uncaught"));

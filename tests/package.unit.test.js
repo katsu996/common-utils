@@ -63,6 +63,7 @@ describe("package utilities", () => {
     writePackageJson(temporaryDirectory, {
       name: "demo-project",
       version: "1.0.0",
+      type: "commonjs",
       dependencies: { commander: "15.0.0", shared: "workspace:*" },
       devDependencies: { vite: "^8.2.1" },
       scripts: { existing: "node existing.js" },
@@ -79,6 +80,7 @@ describe("package utilities", () => {
       existing: "node existing.js",
       "type-check": "tsc --noEmit",
     });
+    expect(updated.type).toBe("commonjs");
     expect(updated.dependencies.commander).toBe("15.0.0");
     expect(updated.dependencies.shared).toBe("workspace:*");
     expect(updated.devDependencies.vite).toBe("^8.2.1");

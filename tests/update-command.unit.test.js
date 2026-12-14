@@ -90,6 +90,19 @@ describe("updateCommand", () => {
     expect(dependencies.outroFn).toHaveBeenCalledWith("設定が完了しました!");
   });
 
+  it("既存と新規が混在する場合は新規分だけ依存関係とスクリプトを追加する", async () => {
+    dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript", "vitest"]);
+    dependencies.checkConfigFileStatusFn.mockReturnValue([
+      { id: "typescript", exists: true },
+      { id: "vitest", exists: false },
+    ]);
+    await createUpdateCommand(dependencies)();
+
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["vitest"]);
+    expect(dependencies.updatePackageJsonExistingFn).toHaveBeenCalledWith(["vitest"]);
+    expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
+  });
+
   it("既存の設定だけを選択した場合は依存関係を再導入しない", async () => {
     dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript"]);
     dependencies.checkConfigFileStatusFn.mockReturnValue([{ id: "typescript", exists: true }]);
