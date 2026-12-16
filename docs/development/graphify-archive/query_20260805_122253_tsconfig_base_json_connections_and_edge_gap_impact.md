@@ -5,12 +5,7 @@ question: "tsconfig.base.json connections and edge-gap impact"
 contributor: "graphify"
 outcome: "useful"
 source_nodes:
-  [
-    "compilerOptions",
-    "tsconfig.base.json",
-    "tsconfig.json",
-    "TypeScript Configuration Doc",
-  ]
+  ["compilerOptions", "tsconfig.base.json", "tsconfig.json", "TypeScript Configuration Doc"]
 ---
 
 # Q: tsconfig.base.json connections and edge-gap impact

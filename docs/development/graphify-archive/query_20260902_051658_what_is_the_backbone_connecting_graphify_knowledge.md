@@ -5,12 +5,7 @@ question: "What is the backbone connecting Graphify Knowledge Graph -> Project S
 contributor: "graphify"
 outcome: "useful"
 source_nodes:
-  [
-    "Graphify Knowledge Graph",
-    "Project Structure",
-    "CLI Architecture",
-    "katsu-config CLI Tool",
-  ]
+  ["Graphify Knowledge Graph", "Project Structure", "CLI Architecture", "katsu-config CLI Tool"]
 ---
 
 # Q: What is the backbone connecting Graphify Knowledge Graph -> Project Structure -> CLI Architecture -> katsu-config CLI Tool?
