@@ -5,13 +5,7 @@ question: "Do biome/oxlint/vite/vitest/mise show the same fragmentation pattern 
 contributor: "graphify"
 outcome: "useful"
 source_nodes:
-  [
-    "vite.config.ts",
-    "vite.config.base.ts",
-    "oxlint.json",
-    "oxlint.base.json",
-    "./biome",
-  ]
+  ["vite.config.ts", "vite.config.base.ts", "oxlint.json", "oxlint.base.json", "./biome"]
 ---
 
 # Q: Do biome/oxlint/vite/vitest/mise show the same fragmentation pattern as tsconfig?
