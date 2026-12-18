@@ -8,6 +8,8 @@ TypeScriptプロジェクト向けの共通ユーティリティ関数と厳格�
 
 ## インストール
 
+`engines` は Node.js `24.24.0`、pnpm `12.30.0`、Bun `1.4.5` に固定しています。異なるバージョンでは、パッケージマネージャーの設定により警告やインストールエラーになる場合があります。Bun は本リポジトリの `fix` と `fix:check` で使用し、ライブラリの実行には不要です。
+
 ```bash
 pnpm add @katsu996/common-utils
 ```
@@ -83,7 +85,7 @@ katsu-config list     # 設定ファイル一覧表示
 
 - `biome.jsonc` - 厳格なリント・フォーマット設定
 - `tsconfig.json` - 厳格なTypeScript設定
-- `mise.toml` - Node.jsとpnpmのバージョン管理設定
+- `mise.toml` - Node.js、pnpm、Bunのバージョン管理設定
 - `vite.config.ts` - Viteビルド設定（ベース継承）
 - `vitest.config.ts` - Vitestテスト設定（ベース継承）
 
@@ -146,8 +148,9 @@ const result = add(10, 20); // 30
 
 ```toml
 [tools]
-node = "24.19.0"
-pnpm = "11.21.0"
+node = "24.24.0"
+pnpm = "12.30.0"
+bun = "1.4.5"
 ```
 
 ### Vite設定(vite.config.ts)
@@ -227,7 +230,7 @@ export default mergeConfig(
 
 ### Q: どのバージョンのNode.jsが必要ですか？
 
-**A:** Node.js >= 24.19.0 が必要です。Mise設定ファイルでバージョンが指定されています。
+**A:** Node.js `24.24.0` を使用してください。CI では互換性確認のため `22.24.0` でもテストしますが、公開パッケージの `engines.node` の対象外です。
 
 ## トラブルシューティング
 
@@ -319,7 +322,7 @@ pnpm test:coverage
 pnpm coverage:summary
 ```
 
-`main` ブランチへのPushまたはPull Requestでは、CIワークフローが同じ計測を自動実行します。GitHubの **Actions** タブで対象のCIワークフローを開き、**Job Summary** で全体・パッケージ別カバレッジを確認してください。詳細を確認する場合は、**Artifacts** から `test-coverage-node-24.19.0` をダウンロードし、展開後の `index.html` をブラウザで開きます。LCOVデータは同じ成果物内の `lcov.info`、集計元のJSONは `coverage-summary.json` にあります。
+`main` ブランチへのPushまたはPull Requestでは、CIワークフローが同じ計測を自動実行します。GitHubの **Actions** タブで対象のCIワークフローを開き、**Job Summary** で全体・パッケージ別カバレッジを確認してください。詳細を確認する場合は、**Artifacts** から `test-coverage-node-24.24.0` をダウンロードし、展開後の `index.html` をブラウザで開きます。LCOVデータは同じ成果物内の `lcov.info`、集計元のJSONは `coverage-summary.json` にあります。
 
 ## 開発者向け情報
 

@@ -21,10 +21,9 @@ jobs:
 
       - uses: pnpm/setup@v2
         with:
+          runtime: node@24.24.0
           cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          require-lockfile: true
 
       - name: Check changed files
         id: changed-files

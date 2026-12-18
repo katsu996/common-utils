@@ -11,14 +11,14 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: 24.19.0
+  NODE_VERSION: 24.24.0
 
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [22, 24]
+        node: [22.24.0, 24.24.0]
 
     steps:
       - name: Checkout code
@@ -30,17 +30,23 @@ jobs:
         with:
           runtime: node@${{ matrix.node }}
           cache: true
+          require-lockfile: true
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Verify tool versions
+        run: |
+          test "$(pnpm exec node -p process.versions.node)" = "${{ matrix.node }}"
+          test "$(pnpm --version)" = "$(node -p 'require("./package.json").engines.pnpm')"
+          test "$(bun --version)" = "$(node -p 'require("./package.json").engines.bun')"
 
       - name: Type check
         run: pnpm type-check
 
       - name: Lint and format check
-        run: |
-          pnpm lint
-          pnpm format:check
+        run: pnpm fix:check
 
       - name: Run tests with coverage and JUnit results
         run: |
@@ -49,7 +55,7 @@ jobs:
           echo "📊 Test coverage completed"
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.node == 24 }}
+        if: ${{ !cancelled() && matrix.node == env.NODE_VERSION }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -57,7 +63,7 @@ jobs:
           report_type: test_results
 
       - name: Upload coverage to Codecov
-        if: ${{ !cancelled() && matrix.node == 24 }}
+        if: ${{ !cancelled() && matrix.node == env.NODE_VERSION }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -65,11 +71,11 @@ jobs:
           disable_search: true
 
       - name: Add coverage summary
-        if: always() && !cancelled() && matrix.node == 24
+        if: always() && !cancelled() && matrix.node == env.NODE_VERSION
         run: pnpm coverage:summary >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage reports
-        if: always() && !cancelled() && matrix.node == 24
+        if: always() && !cancelled() && matrix.node == env.NODE_VERSION
         uses: actions/upload-artifact@v7
         with:
           name: test-coverage-node-${{ matrix.node }}
@@ -122,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [22, 24]
+        node: [22.24.0, 24.24.0]
 
     steps:
       - name: Checkout code
@@ -134,9 +140,7 @@ jobs:
         with:
           runtime: node@${{ matrix.node }}
           cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          require-lockfile: true
 
       - name: Run security audit
         run: pnpm audit --audit-level moderate

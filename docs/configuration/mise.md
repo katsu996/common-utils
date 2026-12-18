@@ -15,26 +15,31 @@
 
 ```toml
 [tools]
-node = "24.19.0"
-pnpm = "11.21.0"
+node = "24.24.0"
+pnpm = "12.30.0"
+bun = "1.4.5"
 ```
 
 ### node
 
-- **バージョン**: `24.19.0`
-- Node.js のバージョンを固定します。
+- `.node-version` と同じ Node.js `24.24.0` に固定します。
+- `devEngines.runtime.version` のみメジャー `24` を指定し、`pnpm-lock.yaml` で `24.24.0` に解決します。
 
 ### pnpm
 
-- **バージョン**: `11.21.0`
-- pnpm パッケージマネージャーのバージョンを固定します。
+- `packageManager` と同じ pnpm `12.30.0` に固定します。
+
+### bun
+
+- 本リポジトリの `fix` と `fix:check` に使用する Bun を `1.4.5` に固定します。
 
 ## プロジェクトでの使用例
 
 ```toml
 [tools]
-node = "24.19.0"
-pnpm = "11.21.0"
+node = "24.24.0"
+pnpm = "12.30.0"
+bun = "1.4.5"
 
 # プロジェクト固有のツールを追加
 python = "3.12"
@@ -44,4 +49,4 @@ python = "3.12"
 
 - Mise がインストールされていない環境では動作しません
 - プロジェクトルートに `mise.toml` を配置してください
-- `package.json` の `packageManager` フィールドと `engines` フィールドでも同様のバージョン制約が設定されています
+- `katsu-config` で Mise 設定を選択すると、この 3 ツールを指定した `mise.toml` がプロジェクトにコピーされます
