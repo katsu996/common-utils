@@ -30,11 +30,7 @@ jobs:
         with:
           ref: "main"
 
-      - uses: pnpm/setup@v2
-        with:
-          runtime: node@24.24.0
-          cache: true
-          require-lockfile: true
+      - uses: ./.github/actions/setup
 
       - name: Configure git
         run: |
@@ -68,11 +64,7 @@ jobs:
         with:
           ref: ${{ needs.create-tag.outputs.version }}
 
-      - uses: pnpm/setup@v2
-        with:
-          runtime: node@24.24.0
-          cache: true
-          require-lockfile: true
+      - uses: ./.github/actions/setup
 
       - name: Build
         run: pnpm build

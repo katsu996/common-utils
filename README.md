@@ -230,7 +230,7 @@ export default mergeConfig(
 
 ### Q: どのバージョンのNode.jsが必要ですか？
 
-**A:** Node.js `24.24.0` を使用してください。CI では互換性確認のため `22.24.0` でもテストしますが、公開パッケージの `engines.node` の対象外です。
+**A:** Node.js `24.24.0` を使用してください。CI では互換性確認のため Node.js `22` と `24`、pnpm `12`、Bun `1` の各メジャー系列でテストします。公開パッケージの `engines` は上記の完全固定のままです。
 
 ## トラブルシューティング
 
@@ -322,7 +322,7 @@ pnpm test:coverage
 pnpm coverage:summary
 ```
 
-`main` ブランチへのPushまたはPull Requestでは、CIワークフローが同じ計測を自動実行します。GitHubの **Actions** タブで対象のCIワークフローを開き、**Job Summary** で全体・パッケージ別カバレッジを確認してください。詳細を確認する場合は、**Artifacts** から `test-coverage-node-24.24.0` をダウンロードし、展開後の `index.html` をブラウザで開きます。LCOVデータは同じ成果物内の `lcov.info`、集計元のJSONは `coverage-summary.json` にあります。
+`main` ブランチへのPushまたはPull Requestでは、CIワークフローが同じ計測を自動実行します。GitHubの **Actions** タブで対象のCIワークフローを開き、**Job Summary** で全体・パッケージ別カバレッジを確認してください。詳細を確認する場合は、**Artifacts** から `test-coverage-node-24` をダウンロードし、展開後の `index.html` をブラウザで開きます。LCOVデータは同じ成果物内の `lcov.info`、集計元のJSONは `coverage-summary.json` にあります。
 
 ## 開発者向け情報
 

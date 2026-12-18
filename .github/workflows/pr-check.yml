@@ -19,11 +19,7 @@ jobs:
           fetch-depth: 0 # 全履歴を取得してdiffを確認
           persist-credentials: false
 
-      - uses: pnpm/setup@v2
-        with:
-          runtime: node@24.24.0
-          cache: true
-          require-lockfile: true
+      - uses: ./.github/actions/setup
 
       - name: Check changed files
         id: changed-files
