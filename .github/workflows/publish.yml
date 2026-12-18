@@ -30,12 +30,7 @@ jobs:
         with:
           ref: "main"
 
-      - uses: pnpm/setup@v2
-        with:
-          cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Configure git
         run: |
@@ -69,12 +64,7 @@ jobs:
         with:
           ref: ${{ needs.create-tag.outputs.version }}
 
-      - uses: pnpm/setup@v2
-        with:
-          cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Build
         run: pnpm build

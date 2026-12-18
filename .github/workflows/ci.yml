@@ -6,12 +6,13 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 env:
-  NODE_VERSION: 24.19.0
+  NODE_VERSION: "24"
 
 jobs:
   test:
@@ -26,21 +27,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/setup@v2
+      - uses: ./.github/actions/setup
         with:
-          runtime: node@${{ matrix.node }}
-          cache: true
+          node: ${{ matrix.node }}
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+
+      - name: Verify Bun version
+        run: |
+          bun_version=$(bun --version)
+          echo "Bun $bun_version"
+          test "${bun_version%%.*}" = 1
 
       - name: Type check
         run: pnpm type-check
 
       - name: Lint and format check
-        run: |
-          pnpm lint
-          pnpm format:check
+        run: pnpm fix:check
 
       - name: Run tests with coverage and JUnit results
         run: |
@@ -49,7 +54,7 @@ jobs:
           echo "📊 Test coverage completed"
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.node == 24 }}
+        if: ${{ !cancelled() && matrix.node == env.NODE_VERSION }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -57,7 +62,7 @@ jobs:
           report_type: test_results
 
       - name: Upload coverage to Codecov
-        if: ${{ !cancelled() && matrix.node == 24 }}
+        if: ${{ !cancelled() && matrix.node == env.NODE_VERSION }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -65,11 +70,11 @@ jobs:
           disable_search: true
 
       - name: Add coverage summary
-        if: always() && !cancelled() && matrix.node == 24
+        if: always() && !cancelled() && matrix.node == env.NODE_VERSION
         run: pnpm coverage:summary >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage reports
-        if: always() && !cancelled() && matrix.node == 24
+        if: always() && !cancelled() && matrix.node == env.NODE_VERSION
         uses: actions/upload-artifact@v7
         with:
           name: test-coverage-node-${{ matrix.node }}
@@ -130,13 +135,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/setup@v2
+      - uses: ./.github/actions/setup
         with:
-          runtime: node@${{ matrix.node }}
-          cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          node: ${{ matrix.node }}
 
       - name: Run security audit
         run: pnpm audit --audit-level moderate

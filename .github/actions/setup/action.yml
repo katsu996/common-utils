@@ -1,0 +1,40 @@
+name: Set up Node.js and pnpm for CI
+description: Install the selected majors without changing the published manifest
+inputs:
+  node:
+    description: Node.js major version
+    default: "24"
+runs:
+  using: composite
+  steps:
+    # pnpm/setup rejects a conflicting packageManager; pnpm install enforces engines.pnpm.
+    - name: Use the CI pnpm major for installation only
+      shell: bash
+      run: |
+        cp package.json "$RUNNER_TEMP/package.json.orig"
+        jq 'del(.packageManager) | .engines.pnpm = "12"' "$RUNNER_TEMP/package.json.orig" > package.json
+
+    - uses: pnpm/setup@v2
+      with:
+        version: "12"
+        runtime: node@${{ inputs.node }}
+        cache: true
+        require-lockfile: true
+
+    - name: Restore package metadata and keep the selected pnpm on PATH
+      if: always()
+      shell: bash
+      run: |
+        mv "$RUNNER_TEMP/package.json.orig" package.json
+        echo 'PNPM_CONFIG_PM_ON_FAIL=warn' >> "$GITHUB_ENV"
+
+    - name: Verify effective versions
+      shell: bash
+      env:
+        NODE_MAJOR: ${{ inputs.node }}
+      run: |
+        node_version=$(pnpm exec node -p process.versions.node)
+        pnpm_version=$(pnpm --version)
+        echo "Node.js $node_version, pnpm $pnpm_version"
+        test "${node_version%%.*}" = "$NODE_MAJOR"
+        test "${pnpm_version%%.*}" = 12

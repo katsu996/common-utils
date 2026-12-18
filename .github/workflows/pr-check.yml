@@ -19,12 +19,7 @@ jobs:
           fetch-depth: 0 # 全履歴を取得してdiffを確認
           persist-credentials: false
 
-      - uses: pnpm/setup@v2
-        with:
-          cache: true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Check changed files
         id: changed-files

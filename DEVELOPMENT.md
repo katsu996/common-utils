@@ -6,13 +6,15 @@
 
 ### 初期セットアップ
 
+`mise.toml` に合わせて Node.js `24.24.0`、pnpm `12.30.0`、Bun `1.4.5` を用意してください。Bun は `pnpm fix` と `pnpm fix:check` で使用します。
+
 ```bash
 # リポジトリをクローン
 git clone <repository-url>
 cd common-utils
 
 # 依存関係をインストール
-pnpm install
+pnpm install --frozen-lockfile
 
 # 開発用ビルド
 pnpm build
