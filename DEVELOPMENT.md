@@ -6,7 +6,7 @@
 
 ### 初期セットアップ
 
-`mise.toml` に合わせて Node.js `24.24.0`、pnpm `12.30.0`、Bun `1.4.5` を用意してください。Bun は `pnpm fix` と `pnpm fix:check` で使用します。
+`mise.toml` に合わせて Node.js `24.24.0`、pnpm `12.30.0`、Bun `1.5.0` を用意してください。Bun は `pnpm fix` と `pnpm fix:check` で使用します。
 
 ```bash
 # リポジトリをクローン
