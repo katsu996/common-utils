@@ -18,7 +18,7 @@ function createDependencies(overrides = {}) {
     showCompletionMessageFn: vi.fn(),
     getProjectNameInputFn: vi.fn().mockResolvedValue("sample-app"),
     getConfigFileSelectionFn: vi.fn().mockResolvedValue(["typescript"]),
-    createViteProjectFn: vi.fn().mockResolvedValue(undefined),
+    createViteProjectFn: vi.fn().mockResolvedValue({}),
     installDependenciesFn: vi.fn().mockResolvedValue(undefined),
     applyConfigFilesFn: vi.fn().mockReturnValue([{ success: true, file: "tsconfig.json" }]),
     updateGitignoreFn: vi.fn().mockReturnValue({ success: true }),
@@ -65,10 +65,8 @@ describe("initCommand", () => {
     expect(dependencies.applyConfigFilesFn).toHaveBeenCalledWith("/workspace/sample-app", [
       "typescript",
     ]);
-    expect(dependencies.updateGitignoreFn).toHaveBeenCalledWith("/workspace/sample-app", [
-      "typescript",
-    ]);
-    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"]);
+    expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"], {});
     expect(dependencies.installDependenciesFn).toHaveBeenCalledWith("/workspace/sample-app", [
       "typescript",
       "@types/node",
@@ -90,7 +88,8 @@ describe("initCommand", () => {
     expect(dependencies.outroFn).toHaveBeenCalledWith("設定が完了しました!");
   });
 
-  it("gitignore 更新の失敗を表示しつつ、残りの初期化処理を継続する", async () => {
+  it("gitignore 更新の失敗を表示して処理を止める", async () => {
+    dependencies.getConfigFileSelectionFn.mockResolvedValue(["gitignore"]);
     dependencies.updateGitignoreFn.mockReturnValue({
       success: false,
       error: "write failed",
@@ -98,9 +97,10 @@ describe("initCommand", () => {
 
     await createInitCommand(dependencies)();
 
-    expect(dependencies.consoleRef.error).toHaveBeenCalledOnce();
-    expect(dependencies.installDependenciesFn).toHaveBeenCalledOnce();
-    expect(dependencies.updatePackageJsonFn).toHaveBeenCalledOnce();
+    expect(dependencies.processRef.exitCode).toBe(1);
+    expect(dependencies.showProjectResultsFn.mock.calls[0][1][1].error).toBe("write failed");
+    expect(dependencies.installDependenciesFn).not.toHaveBeenCalled();
+    expect(dependencies.updatePackageJsonFn).not.toHaveBeenCalled();
     expect(dependencies.showCompletionMessageFn).not.toHaveBeenCalled();
     expect(dependencies.outroFn).toHaveBeenCalledWith(
       "一部の設定処理に失敗しました。出力を確認してください",
@@ -118,6 +118,16 @@ describe("initCommand", () => {
     expect(dependencies.outroFn).toHaveBeenCalledWith(
       "一部の設定処理に失敗しました。出力を確認してください",
     );
+  });
+
+  it("package.json の失敗を通知して異常終了する", async () => {
+    dependencies.updatePackageJsonFn.mockReturnValue({ success: false, error: "write failed" });
+    await createInitCommand(dependencies)();
+    expect(dependencies.processRef.exitCode).toBe(1);
+    expect(dependencies.consoleRef.error).toHaveBeenCalledWith(
+      expect.stringContaining("write failed"),
+    );
+    expect(dependencies.showCompletionMessageFn).not.toHaveBeenCalled();
   });
 
   it("初期化中の例外を handleError に委譲する", async () => {

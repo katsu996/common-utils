@@ -9,7 +9,7 @@ const {
 const { getExistingProjectConfigSelection } = require("../ui/prompts");
 const { installDependencies, applyConfigFiles } = require("../services/project");
 const { checkConfigFileStatus, updateGitignore, collectDependencies } = require("../config-files");
-const { updatePackageJsonExisting } = require("../package");
+const { readPackageJson, updatePackageJsonExisting } = require("../package");
 const { globalOptions } = require("../utils/global-options");
 const { handleError } = require("../utils/errors");
 
@@ -30,6 +30,7 @@ function createUpdateCommand(dependencies = {}) {
     applyConfigFilesFn = applyConfigFiles,
     updateGitignoreFn = updateGitignore,
     collectDependenciesFn = collectDependencies,
+    readPackageJsonFn = readPackageJson,
     updatePackageJsonExistingFn = updatePackageJsonExisting,
     globalOptionsRef = globalOptions,
     handleErrorFn = handleError,
@@ -40,6 +41,8 @@ function createUpdateCommand(dependencies = {}) {
   return async function updateCommand() {
     try {
       showIntroFn();
+      const projectDir = processRef.cwd();
+      const pkg = readPackageJsonFn(projectDir);
       const fileStatus = checkConfigFileStatusFn();
       showConfigFileStatusFn(fileStatus);
       const selectedConfigs = await getExistingProjectConfigSelectionFn(fileStatus);
@@ -52,32 +55,26 @@ function createUpdateCommand(dependencies = {}) {
         return;
       }
 
-      const projectDir = processRef.cwd();
       const existingIds = new Set(fileStatus.filter((file) => file.exists).map((file) => file.id));
       const otherConfigs = selectedConfigs.filter((id) => id !== "gitignore");
+      const ignore = selectedConfigs.includes("gitignore") && updateGitignoreFn(projectDir);
       const results = applyConfigFilesFn(projectDir, otherConfigs, existingIds);
-
-      if (selectedConfigs.includes("gitignore")) {
-        const { success, error } = updateGitignoreFn(projectDir, otherConfigs);
-        const result = { success, file: ".gitignore", wasExisting: true };
-        if (!success) result.error = error;
-        results.push(result);
-      }
-
-      const newlyAddedConfigs = otherConfigs.filter((id) => !existingIds.has(id));
-      if (newlyAddedConfigs.length > 0) {
-        const dependenciesToInstall = collectDependenciesFn(newlyAddedConfigs);
-        await installDependenciesFn(projectDir, dependenciesToInstall);
-        const packageUpdateResult = updatePackageJsonExistingFn(newlyAddedConfigs);
-        if (
-          packageUpdateResult?.success &&
-          Object.keys(packageUpdateResult.scripts || {}).length > 0
-        ) {
-          showAvailableCommandsFn(packageUpdateResult);
-        }
-      }
+      if (ignore)
+        results.push({ ...ignore, file: ".gitignore", wasExisting: existingIds.has("gitignore") });
 
       showResultsFn(results);
+      if (results.some((result) => !result.success)) {
+        processRef.exitCode = 1;
+        outroFn(themeModule.warning("一部の設定処理に失敗しました。出力を確認してください"));
+        return;
+      }
+      if (otherConfigs.length) {
+        const missing = collectDependenciesFn(otherConfigs, pkg);
+        if (missing.length) await installDependenciesFn(projectDir, missing);
+        const result = updatePackageJsonExistingFn(otherConfigs);
+        if (!result.success) throw new Error(`package.json: ${result.error}`);
+        showAvailableCommandsFn(result);
+      }
       if (globalOptionsRef.dryRun) {
         consoleRef.log();
         logRef.success(themeModule.warning("[DRY RUN] 実際には変更は行われませんでした"));

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+const fs = require("node:fs");
 const path = require("node:path");
 
 const packageRoot = path.resolve(__dirname, "../..");
@@ -20,6 +21,13 @@ const CONFIG_FILES = [
     label: "Biome設定 (biome.jsonc)",
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
+    alternatives: ["biome.json"],
+    contentModifier(content, projectDir) {
+      const ignore = fs.statSync(path.join(projectDir, ".gitignore"), { throwIfNoEntry: false });
+      return ignore?.size
+        ? content
+        : content.replace('"useIgnoreFile": true', '"useIgnoreFile": false');
+    },
     dependencies: ["@biomejs/biome"],
     scripts: {
       lint: "biome lint .",
@@ -32,9 +40,9 @@ const CONFIG_FILES = [
   },
   {
     id: "oxc",
-    label: "OXC設定 (oxlint.json)",
+    label: "OXC設定 (.oxlintrc.json)",
     source: path.resolve(packageRoot, "oxlint.base.json"),
-    destination: "oxlint.json",
+    destination: ".oxlintrc.json",
     dependencies: ["oxlint", "oxfmt"],
     scripts: {
       lint: "oxlint",
@@ -54,16 +62,18 @@ const CONFIG_FILES = [
   {
     id: "vite",
     label: "Vite設定 (vite.config.ts)",
-    source: path.resolve(packageRoot, "vite.config.base.ts"),
+    source: path.resolve(packageRoot, "vite.config.base.mts"),
     destination: "vite.config.ts",
+    alternatives: ["js", "mts", "mjs", "cts", "cjs"].map((ext) => `vite.config.${ext}`),
     dependencies: ["vite"],
     scripts: {},
   },
   {
     id: "vitest",
     label: "Vitest設定 (vitest.config.ts)",
-    source: path.resolve(packageRoot, "vitest.config.base.ts"),
+    source: path.resolve(packageRoot, "vitest.config.base.mts"),
     destination: "vitest.config.ts",
+    alternatives: ["js", "mts", "mjs", "cts", "cjs"].map((ext) => `vitest.config.${ext}`),
     dependencies: ["vitest", "@vitest/coverage-v8"],
     scripts: {
       test: "vitest",

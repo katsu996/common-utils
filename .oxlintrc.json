@@ -3,5 +3,11 @@
   "rules": {
     "no-debugger": "error",
     "no-console": "warn"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["bin/**/*.js", "scripts/*.{js,mjs}"],
+      "rules": { "no-console": "off" }
+    }
+  ]
 }

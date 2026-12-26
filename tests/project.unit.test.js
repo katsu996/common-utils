@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import { createTempDirectory } from "./temp-directory";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -36,18 +39,42 @@ describe("project service", () => {
     dependencies.spawnFn.mockReturnValue(child);
     const service = createProjectService(dependencies);
 
+    const dir = createTempDirectory();
+    dependencies.processRef.cwd = () => dir;
     const creating = service.createViteProject("sample-app");
+    fs.mkdirSync(path.join(dir, "sample-app"));
+    fs.writeFileSync(path.join(dir, "sample-app/package.json"), "{}");
     child.emit("close", 0);
     await creating;
 
-    expect(dependencies.spawnFn).toHaveBeenCalledWith("pnpm", ["create", "vite", "sample-app"], {
-      cwd: "/workspace",
-      stdio: "inherit",
-      shell: false,
-    });
+    expect(dependencies.spawnFn).toHaveBeenCalledWith(
+      "pnpm",
+      ["create", "vite", "sample-app", "--no-immediate"],
+      {
+        cwd: dir,
+        stdio: "inherit",
+        shell: false,
+      },
+    );
     expect(dependencies.logRef.success).toHaveBeenCalledWith(
       "Viteプロジェクト「sample-app」を作成しました",
     );
+  });
+
+  it("既存ディレクトリを拒否し、終了コード0でも未作成なら失敗する", async () => {
+    const dir = createTempDirectory();
+    dependencies.processRef.cwd = () => dir;
+    const service = createProjectService(dependencies);
+    fs.mkdirSync(path.join(dir, "demo"));
+    fs.writeFileSync(path.join(dir, "demo/package.json"), "original");
+    await expect(service.createViteProject("demo")).rejects.toThrow("空のディレクトリ");
+    expect(dependencies.spawnFn).not.toHaveBeenCalled();
+    const child = createChild();
+    dependencies.spawnFn.mockReturnValue(child);
+    const creating = service.createViteProject("cancelled");
+    child.emit("close", 0);
+    await expect(creating).rejects.toThrow("package.json");
+    expect(dependencies.logRef.success).not.toHaveBeenCalled();
   });
 
   it("外部コマンドが失敗した場合は終了コードを含むエラーを返す", async () => {
@@ -68,7 +95,9 @@ describe("project service", () => {
     await service.createViteProject("sample-app");
 
     expect(dependencies.spawnFn).not.toHaveBeenCalled();
-    expect(dependencies.logRef.info).toHaveBeenCalledWith("[DRY RUN] pnpm create vite sample-app");
+    expect(dependencies.logRef.info).toHaveBeenCalledWith(
+      "[DRY RUN] pnpm create vite sample-app --no-immediate",
+    );
   });
 
   it("依存関係を導入し、成功時に完了を通知する", async () => {
@@ -90,11 +119,23 @@ describe("project service", () => {
     );
   });
 
-  it("依存関係が空、または skip-install 時は外部コマンドを起動しない", async () => {
-    const service = createProjectService(dependencies);
-    await service.installDependencies("/workspace/app", []);
+  it("追加分がなければ生成済みの依存関係をインストールする", async () => {
+    const child = createChild();
+    dependencies.spawnFn.mockReturnValue(child);
+    const installing = createProjectService(dependencies).installDependencies("/workspace/app", []);
+    child.emit("close", 0);
+    await installing;
+    expect(dependencies.spawnFn).toHaveBeenCalledWith(
+      "pnpm",
+      ["install"],
+      expect.objectContaining({ cwd: "/workspace/app" }),
+    );
+  });
 
+  it("skip-install 時は外部コマンドを起動しない", async () => {
+    const service = createProjectService(dependencies);
     dependencies.globalOptionsRef.skipInstall = true;
+    await service.installDependencies("/workspace/app", []);
     await service.installDependencies("/workspace/app", ["typescript"]);
 
     expect(dependencies.spawnFn).not.toHaveBeenCalled();
@@ -132,6 +173,7 @@ describe("project service", () => {
     expect(dependencies.applyConfigFileFn).toHaveBeenCalledWith(
       { id: "typescript", filename: "tsconfig.json" },
       "/workspace/app",
+      false,
     );
     expect(results).toEqual([{ success: true, file: "tsconfig.json" }]);
   });

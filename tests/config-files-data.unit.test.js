@@ -49,7 +49,7 @@ describe("config file definitions", () => {
     });
     expect(byId.biome.scripts).toMatchObject({ lint: "biome lint ." });
     expect(byId.oxc).toMatchObject({
-      destination: "oxlint.json",
+      destination: ".oxlintrc.json",
       dependencies: ["oxlint", "oxfmt"],
       scripts: { lint: "oxlint", format: "oxfmt --write ." },
     });

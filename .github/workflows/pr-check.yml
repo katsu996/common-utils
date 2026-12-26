@@ -39,7 +39,7 @@ jobs:
           cat changed_files.txt
 
           # ソースファイルの変更をチェック
-          if grep -E '\.(ts|js)$' changed_files.txt || grep -q '^src/' changed_files.txt; then
+          if grep -E '(^src/|\.[cm]?[jt]sx?$)' changed_files.txt; then
             echo "source_changed=true" >> $GITHUB_OUTPUT
             echo "📝 Source files changed"
           else
@@ -56,6 +56,7 @@ jobs:
           fi
 
       - name: Validate package.json changes
+        id: manifest
         if: steps.changed-files.outputs.package_changed == 'true'
         run: |
           echo "🔍 Validating package.json changes..."
@@ -88,6 +89,7 @@ jobs:
           fi
 
       - name: Quick check
+        id: format
         if: steps.changed-files.outputs.source_changed == 'false'
         run: |
           echo "⚡ Running quick checks for non-source changes..."
@@ -112,19 +114,12 @@ jobs:
               const sourceChanged = '${{ steps.changed-files.outputs.source_changed }}' === 'true';
               const packageChanged = '${{ steps.changed-files.outputs.package_changed }}' === 'true';
 
-              // ジョブの状態を取得
-              const conclusion = '${{ job.status }}' === 'success' ? '✅ Passed' : '❌ Failed';
-
               let body = '🤖 **PR Check Results**\n\n';
               body += `- **Source files changed**: ${sourceChanged ? '✅ Yes' : '📄 No'}\n`;
               body += `- **Package.json changed**: ${packageChanged ? '📦 Yes' : '📄 No'}\n`;
-              body += `- **Quality checks**: ${conclusion}\n\n`;
-
-              if (sourceChanged) {
-                body += '**Full quality checks were performed** (type-check, lint, build)\n';
-              } else {
-                body += '**Quick checks were performed** (format check only)\n';
-              }
+              body += '- **Version validation**: ${{ steps.manifest.outcome }}\n';
+              body += '- **Format check**: ${{ steps.format.outcome }}\n\n';
+              body += 'Type-check, lint, tests and build are reported separately by CI.\n';
 
               body += '\n---\n';
               body += `🔍 [View workflow run](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;

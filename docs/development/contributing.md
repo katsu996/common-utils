@@ -5,7 +5,7 @@
 ```bash
 git clone https://github.com/katsu996/common-utils.git
 cd common-utils
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ## 開発ワークフロー
@@ -21,15 +21,16 @@ pnpm install
 
 ```bash
 pnpm type-check    # TypeScript 型チェック
-pnpm check         # 総合チェック（型チェック + リント）
+pnpm check         # 型チェック + Oxlint + Oxfmt
 pnpm test          # テスト実行
 pnpm test:coverage # カバレッジ確認
 pnpm build         # ビルド確認
+pnpm test:package  # 配布パッケージと利用側の確認（要ネットワーク）
 ```
 
 ### 3. コミット
 
-コミットメッセージは以下のプレフィックスを使用してください:
+コミットメッセージは日本語の Conventional Commits 形式で、以下のプレフィックスを使用してください:
 
 | プレフィックス | 用途             |
 | -------------- | ---------------- |
@@ -54,11 +55,11 @@ common-utils/
 │   └── cli/              # CLI モジュール
 │       ├── commands/     # コマンドハンドラ (init / update / list)
 │       ├── services/     # ビジネスロジック (project.js)
-│       ├── ui/           # UI 表示 (theme / spinner / prompts / display)
+│       ├── ui/           # UI 表示 (theme / prompts / display)
 │       ├── utils/        # 横断的ユーティリティ (errors / global-options)
 │       ├── config-files-data.js  # 設定ファイル定義
 │       ├── config-files.js       # 設定ファイル操作
-│       ├── gitignore.js          # .gitignore の設定セクション判定・更新
+│       ├── gitignore.js          # .gitignore の作成・追記
 │       └── package.js    # package.json 操作
 ├── tests/                # テストファイル
 │   ├── math.test.ts      # 数学関数のテスト
@@ -75,9 +76,9 @@ common-utils/
 - 型定義は常に明示的に記述
 - `any` 型の使用は最小限に
 
-### Biome
+### Oxlint と Oxfmt
 
-- プロジェクトの `biome.jsonc` に従う
+- `.oxlintrc.json` と `.oxfmtrc.json` に従う。`biome.base.jsonc` は配布用
 - コミット前に `pnpm check` を必ず実行
 
 ### テスト

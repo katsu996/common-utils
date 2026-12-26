@@ -1,116 +1,28 @@
 # リリースプロセス
 
-## CI パイプラインによるリリース（推奨）
+## 初回設定
 
-### 前提条件
+GitHub Actions の [Publish to npm](../../.github/workflows/publish.yml) は npm Trusted Publisher (OIDC) を使います。`NPM_TOKEN` は不要です。
 
-1. **Trusted Publisher (OIDC)** が設定されていること
-2. GitHub Actions のワークフローが正しく動作すること
+1. npm の `@katsu996` スコープに `common-utils` パッケージがあることを確認します。未作成の場合は、権限を持つユーザーがログインし、検証済みの初版を手動で public として公開します。`--dry-run` ではパッケージは作成されません。
+2. npm のパッケージ設定で GitHub Actions を Trusted Publisher に登録します。Owner は `katsu996`、Repository は `common-utils`、Workflow は `publish.yml`、Environment は未指定、Allowed actions には `npm publish` を含めます。
+3. バージョン更新と GitHub Release 作成には `contents: write`、公開には `id-token: write` が必要です。ブランチ保護の設定も確認します。
 
-### リリース手順
+## 通常のリリース
 
-バージョン番号の更新は Publish ワークフローが自動的に行います（`create-tag` job 内の `pnpm version` により、main ブランチへバージョン更新コミットを作成し Git タグをプッシュします）。事前の手動バージョン更新は不要です。
-
-1. **main ブランチへのマージを確認**
-
-   リリース対象のコードが main ブランチにマージされていることを確認する（ワークフローは main ブランチをチェックアウトして実行されるため）
-
-2. **GitHub Actions の Publish ワークフローを手動トリガー**
-
-   GitHub リポジトリの Actions タブ → Publish to npm → **Run workflow**
-
-   | パラメーター | 説明                                 |
-   | ------------ | ------------------------------------ |
-   | `version`    | `patch` / `minor` / `major` から選択 |
-
-3. **自動処理**
-
-   - CI チェック（テスト、リント、ビルド）
-   - バージョン更新コミットの作成と Git タグの作成・プッシュ（`create-tag` job）
-   - 作成されたタグから npm へのパブリッシュ（Trusted Publisher / OIDC 認証）
-   - GitHub Release の作成
-
-## 手動リリース（緊急時）
-
-OIDC が利用できない場合の代替手段:
+1. [ローカル確認](../../RELEASE.md)を実施し、対象変更を `main` にマージします。
+2. GitHub Actions → **Publish to npm** → **Run workflow** で `main` を選択します。互換性に応じて `patch`、`minor`、`major` を選びます。ほかのブランチからの公開はスキップされます。
+3. CI が起動時の SHA に対して型、Lint、フォーマット、テスト、監査、公開ドライラン、配布パッケージの動作を確認します。
+4. `create-tag` が同じ SHA を基に `pnpm version` を実行し、バージョン更新コミットとそのタグを一括で push します。検証中に `main` が進んで push が拒否された場合は、最新の `main` からやり直します。強制 push はしません。
+5. `publish` がバージョン更新コミットの SHA をチェックアウトして `pnpm publish` を実行し、成功後に GitHub Release を作成します。
 
 ```bash
-# 1. パッケージをビルド
-pnpm build
-
-# 2. npm にログイン
-npm login
-
-# 3. 公開（dry-run で事前確認）
-npm publish --dry-run
-
-# 4. 公開
-npm publish
-
-# 5. Git タグを作成
-git tag v1.x.x
-git push origin v1.x.x
-
-# 6. GitHub Release を作成
-gh release create v1.x.x --title "v1.x.x" --notes "リリースノート"
-```
-
-## リリース後の確認
-
-```bash
-# インストール確認
-pnpm dlx @katsu996/common-utils --version
-
-# パッケージ確認
 npm view @katsu996/common-utils versions
+pnpm dlx @katsu996/common-utils --version
 ```
 
-## ロールバック手順
+## 障害時
 
-```bash
-# 該当バージョンを unpublish
-# ※ unpublish は発行後 72 時間以内、かつレジストリ上で依存するパッケージが存在しない場合のみ可能
-# ※ 72 時間経過後は、さらに週間ダウンロード数 300 未満・オーナー / メンテナが 1 人であることが条件
-# ※ 条件を満たさない場合は unpublish できないため、deprecate を使用
-npm unpublish @katsu996/common-utils@1.x.x
-
-# または deprecated マーク
-npm deprecate @katsu996/common-utils@1.x.x "重大な問題のため使用しないでください"
-```
-
-## GitHub Secrets 設定
-
-OIDC を使用しない場合、以下の Secrets が必要です:
-
-| Secret      | 説明                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------- |
-| `NPM_TOKEN` | npm グラニュラーアクセストークン（対象パッケージの書き込み権限と 2FA バイパスを設定） |
-
-## リリースフロー図
-
-```text
-main ブランチにマージ
-        ↓
-  Publish ワークフロー手動実行
-  （patch / minor / major 選択）
-        ↓
-  ┌─ ci job ─────────────────┐
-  │  type-check / lint       │
-  │  test / build            │
-  └──────────────────────────┘
-        ↓
-  ┌─ create-tag job ─────────┐
-  │  pnpm version            │
-  │ （バージョン更新・タグ作成）│
-  │  git push origin main    │
-  │  git push --tags         │
-  └──────────────────────────┘
-        ↓
-  ┌─ publish job ───────────┐
-  │  pnpm publish (OIDC)    │
-  └──────────────────────────┘
-        ↓
-  ┌─ create-release job ────┐
-  │  GitHub Release 作成    │
-  └──────────────────────────┘
-```
+- タグ作成後に失敗した場合、まず npm と GitHub Release を確認します。同じバージョンを二重に公開したり、不要なバージョン更新をしないよう、失敗したジョブだけを再実行します。
+- OIDC が使えず手動公開が必要な場合は、未公開であることを確認して対象タグをチェックアウトし、[ローカル確認](../../RELEASE.md)を行います。権限を持つユーザーが `npm login` 後に `pnpm publish --access public --no-git-checks` を実行します。GitHub Release がなければ `gh release create <タグ> --verify-tag --generate-notes` を実行します。
+- 問題のある公開版は `npm deprecate @katsu996/common-utils@<バージョン> "理由と推奨バージョン"` で非推奨にし、修正版を新しいバージョンで公開します。削除が必要な場合は [npm の unpublish ポリシー](https://docs.npmjs.com/policies/unpublish) を先に確認してください。

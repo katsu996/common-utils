@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "types": ["node"],
+    "sourceMap": false,
+    "declarationMap": false
+  },
+  "include": ["vite.config.base.mts", "vitest.config.base.mts"]
+}

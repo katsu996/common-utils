@@ -1,4 +1,7 @@
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { validateProjectName, readPackageJson } = require("../package");
 const { log } = require("@clack/prompts");
 const { theme } = require("../ui/theme");
 const { globalOptions } = require("../utils/global-options");
@@ -34,40 +37,41 @@ function createProjectService(dependencies = {}) {
   }
 
   async function createViteProject(projectName) {
-    // Validate projectName before passing to spawn to prevent shell injection
-    if (!projectName || projectName.trim().length === 0) {
-      throw new Error("プロジェクト名が指定されていません");
-    }
-    // Reject shell metacharacters that could be dangerous for Windows shell execution
-    const shellMetacharacters = /[&|<>^%$`\\]/;
-    if (shellMetacharacters.test(projectName)) {
-      throw new Error("プロジェクト名に使用できない文字が含まれています (& | < > ^ % $ ` \\ )");
+    if (!projectName?.trim()) throw new Error("プロジェクト名が指定されていません");
+    const error = validateProjectName(projectName);
+    if (error) throw new Error(error);
+    const dir = path.join(processRef.cwd(), projectName);
+    const target = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (target && (!target.isDirectory() || fs.readdirSync(dir).length > 0)) {
+      throw new Error(`空のディレクトリを指定してください: ${dir}`);
     }
     if (globalOptionsRef.dryRun) {
-      logRef.info(themeModule.warning(`[DRY RUN] pnpm create vite ${projectName}`));
-      return;
+      logRef.info(themeModule.warning(`[DRY RUN] pnpm create vite ${projectName} --no-immediate`));
+      return {};
     }
     logRef.info("Viteプロジェクトを作成中...");
-    await spawnAsync("pnpm", ["create", "vite", projectName], processRef.cwd());
+    await spawnAsync("pnpm", ["create", "vite", projectName, "--no-immediate"], processRef.cwd());
+    // create-vite はキャンセルでも終了コード 0 を返す。
+    const pkg = readPackageJson(dir);
     logRef.success(`Viteプロジェクト「${projectName}」を作成しました`);
+    return pkg;
   }
 
   async function installDependencies(projectDir, dependenciesToInstall) {
-    if (dependenciesToInstall.length === 0) return;
     if (globalOptionsRef.skipInstall) {
       logRef.info("依存関係のインストールをスキップしました");
       return;
     }
+    // init では追加分がなくても Vite テンプレート自体の依存を導入する。
+    const args = dependenciesToInstall.length
+      ? ["add", "-D", "--save-exact", ...dependenciesToInstall]
+      : ["install"];
     if (globalOptionsRef.dryRun) {
-      logRef.info(
-        themeModule.warning(
-          `[DRY RUN] pnpm add -D --save-exact ${dependenciesToInstall.join(" ")}`,
-        ),
-      );
+      logRef.info(themeModule.warning(`[DRY RUN] pnpm ${args.join(" ")}`));
       return;
     }
     logRef.info("依存関係をインストール中...");
-    await spawnAsync("pnpm", ["add", "-D", "--save-exact", ...dependenciesToInstall], projectDir);
+    await spawnAsync("pnpm", args, projectDir);
     logRef.success("依存関係のインストールが完了しました");
   }
 
@@ -77,7 +81,11 @@ function createProjectService(dependencies = {}) {
     for (const configId of normalConfigs) {
       const configFile = configFiles.find((file) => file.id === configId);
       if (configFile) {
-        const result = applyConfigFileFn(configFile, projectDir);
+        const result = applyConfigFileFn(
+          configFile,
+          projectDir,
+          !!existingIds?.has(configId) && !!globalOptionsRef.overwrite,
+        );
         results.push(existingIds ? { ...result, wasExisting: existingIds.has(configId) } : result);
       }
     }

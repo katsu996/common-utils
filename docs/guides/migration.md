@@ -21,12 +21,19 @@ pnpm katsu-config
 ### 3. --config オプションを使う（非対話）
 
 ```bash
-# すべての設定ファイルを適用
-pnpm katsu-config -c all
+# OXC とその他の設定をプレビュー（Biome との同時指定は不可）
+pnpm katsu-config update -c typescript,oxc,mise,vite,vitest,gitignore --dry-run
 
 # 特定の設定のみ適用
 pnpm katsu-config -c typescript,biome,vitest
 ```
+
+## 旧バージョンからの変更点
+
+- 既存の設定は既定で保持されます。置換が必要なファイルだけを `-c` で指定して `--overwrite` を付けます。特に React などの `tsconfig.json` や `vite.config.ts` はそのまま保持してください。既存の依存バージョンとスクリプトも保持されます。
+- 以前の `oxlint.json` にカスタムルールがある場合、`.oxlintrc.json` がなければリネームし、既にある場合は必要なルールを手動で統合してください。明示的な `-c oxlint.json` の指定も更新します。
+- 既存の `.gitignore` は自動的に除外を解除しません。旧 CLI が追加した `# 設定ファイル` 節を確認し、共有する設定名だけを削除して Git に追加してください。
+- `roundTo` は十進表記の中間値を正の無限大側へ丸め、安全な整数でない桁数は `RangeError` とします。[例と仕様](../api/math.md)を参照してください。
 
 ## 手動移行
 
@@ -99,7 +106,7 @@ pnpm add -D @biomejs/biome
 
 ### Vite 設定
 
-1. `vite.config.ts` を作成:
+`pnpm add -D vite` を実行し、`vite.config.ts` を作成:
 
 ```typescript
 import { defineConfig, mergeConfig } from "vite";

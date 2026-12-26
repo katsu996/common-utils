@@ -44,6 +44,7 @@ describe("config CLI", () => {
     expect(dependencies.setupProcessHandlersFn).toHaveBeenCalledOnce();
     expect(dependencies.setGlobalOptionsFn).toHaveBeenCalledWith({
       config: ["typescript", "vite", "vitest"],
+      overwrite: false,
       dryRun: true,
       skipInstall: true,
     });
@@ -79,6 +80,7 @@ describe("config CLI", () => {
 
     expect(dependencies.setGlobalOptionsFn).toHaveBeenCalledWith({
       config: null,
+      overwrite: false,
       dryRun: false,
       skipInstall: false,
     });

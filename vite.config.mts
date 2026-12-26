@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig, mergeConfig } from "vite";
-import baseConfig from "./vite.config.base";
+import baseConfig from "./vite.config.base.mts";
 
 export default mergeConfig(
   baseConfig,
@@ -8,8 +8,8 @@ export default mergeConfig(
     build: {
       lib: {
         entry: {
-          index: resolve(__dirname, "src/index.ts"),
-          math: resolve(__dirname, "src/math.ts"),
+          index: resolve(import.meta.dirname, "src/index.ts"),
+          math: resolve(import.meta.dirname, "src/math.ts"),
         },
         formats: ["cjs"],
       },

@@ -79,7 +79,7 @@
 }
 ```
 
-`.gitignore` のパターンが Biome の ignored files として自動適用されます。
+`.gitignore` のパターンが適用されます。`katsu-config` で生成する際、`.gitignore` がないか空なら `useIgnoreFile` を `false` にします。直接継承する場合は必要に応じて同じ設定を上書きしてください。
 
 ## カスタマイズ例
 
