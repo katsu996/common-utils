@@ -79,6 +79,12 @@ describe("prompts", () => {
     expect(dependencies.selectFn).not.toHaveBeenCalled();
   });
 
+  it("linter 選択が undefined の場合は複数選択に進まない", async () => {
+    dependencies.selectFn.mockResolvedValue(undefined);
+    await expect(createPrompts(dependencies).getConfigFileSelection()).resolves.toBeNull();
+    expect(dependencies.multiselectFn).not.toHaveBeenCalled();
+  });
+
   it("対話選択では linter を設定ファイル選択結果に追加する", async () => {
     const result = await createPrompts(dependencies).getConfigFileSelection();
 
@@ -97,7 +103,7 @@ describe("prompts", () => {
 
   it("既存プロジェクトに linter を既定で追加せず、単独選択も許可する", async () => {
     dependencies.multiselectFn.mockResolvedValue([]);
-    const selected = await createPrompts(dependencies).getExistingProjectConfigSelection([]);
+    const selected = await createPrompts(dependencies).getConfigFileSelection([]);
     expect(dependencies.selectFn).toHaveBeenCalledWith(
       expect.objectContaining({ initialValue: "none" }),
     );
@@ -128,7 +134,7 @@ describe("prompts", () => {
       { id: "biome", exists: true },
     ];
 
-    const result = await createPrompts(dependencies).getExistingProjectConfigSelection(fileStatus);
+    const result = await createPrompts(dependencies).getConfigFileSelection(fileStatus);
 
     expect(result).toEqual(["typescript", "vite", "biome"]);
     expect(dependencies.selectFn).toHaveBeenCalledWith(

@@ -24,14 +24,6 @@ describe("config default process handlers", () => {
 
     createProgram({
       programRef: new Command(),
-      fsModule: { existsSync: vi.fn().mockReturnValue(false) },
-      pathModule: { join: (...parts) => parts.join("/") },
-      setGlobalOptionsFn: vi.fn(),
-      initCommandFn: vi.fn(),
-      updateCommandFn: vi.fn(),
-      listCommandFn: vi.fn(),
-      packageJsonRef: { version: "1.0.0" },
-      processRef: { cwd: () => "/workspace" },
     });
 
     expect(onSpy.mock.calls.map(([event]) => event)).toEqual(

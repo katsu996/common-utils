@@ -112,6 +112,8 @@ describe("katsu-config CLI", () => {
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("pnpm");
+      if (attempt === 0) expect(result.stdout).toContain("適用済みの設定ファイル: tsconfig.json");
+      else expect(result.stdout).not.toContain("適用済みの設定ファイル:");
       expect(fs.existsSync(file("tsconfig.json"))).toBe(true);
     }
     expect(run("update", "-c", "typescript", "--skip-install").status).toBe(0);
@@ -131,6 +133,24 @@ describe("katsu-config CLI", () => {
       expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
     },
   );
+
+  it("既存の独立した Vitest 設定は明示的に置換でき、Vite 設定は維持する", () => {
+    const vite = "export default {plugins: []}";
+    fs.writeFileSync(file("vite.config.ts"), vite);
+    fs.writeFileSync(file("vitest.config.ts"), "export default {}");
+    expect(run("-c", "typescript,vitest", "--overwrite", "--skip-install").status).toBe(0);
+    expect(read("vite.config.ts")).toBe(vite);
+    expect(read("vitest.config.ts")).toContain("globals: true");
+    expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
+  });
+
+  it("保持する tsconfig の JSONC が壊れていたら書き込み前に中止する", () => {
+    fs.writeFileSync(file("tsconfig.json"), '{"references": [');
+    const result = run("-c", "typescript,gitignore", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("tsconfig.json");
+    expect(fs.existsSync(file(".gitignore"))).toBe(false);
+  });
 
   it("既存設定と新規設定のスクリプトを補完する", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");
@@ -198,6 +218,69 @@ describe("katsu-config CLI", () => {
     expect(fs.existsSync(file("vite.config.ts"))).toBe(false);
     expect(JSON.parse(read("package.json")).devDependencies.typescript).toBe("^5.9.0");
   });
+
+  it.each([
+    ['\ufeff{"files":[],"references": /* app */ [{"path":"./app"}],}', "tsc -b --noEmit"],
+    ['{ // "references": [\n "compilerOptions": {} }', "tsc --noEmit"],
+  ])("JSONC の有効なプロジェクト参照だけを判定する: %s", (config, script) => {
+    fs.writeFileSync(file("tsconfig.json"), config);
+    expect(run("update", "-c", "typescript", "--skip-install").status).toBe(0);
+    expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe(script);
+  });
+
+  it("既存の参照を上書きする場合はプレビューでも生成後の設定で判定する", () => {
+    const original = '{"files":[],"references":[{"path":"./app"}]}';
+    fs.writeFileSync(file("tsconfig.json"), original);
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"typescript":"5.5.4"}}');
+    const args = ["update", "-c", "typescript", "--overwrite", "--skip-install"];
+    const preview = run(...args, "--dry-run");
+    expect(preview.status).toBe(0);
+    expect(preview.stdout).toContain("pnpm type-check");
+    expect(preview.stderr).not.toContain("追加しません");
+    expect(read("tsconfig.json")).toBe(original);
+    expect(run(...args).status).toBe(0);
+    expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc --noEmit");
+  });
+
+  it("先に導入した Vitest も新規 tsconfig のグローバル型に反映する", () => {
+    expect(run("-c", "vitest", "--skip-install").status).toBe(0);
+    expect(run("-c", "typescript", "--skip-install").status).toBe(0);
+    expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
+  });
+
+  it("Vitest を後から導入する場合は既存 tsconfig を変更せず型の追加を案内する", () => {
+    expect(run("-c", "typescript", "--skip-install").status).toBe(0);
+    const original = read("tsconfig.json");
+    for (const args of [["--dry-run"], []]) {
+      const result = run("-c", "vitest", "--skip-install", ...args);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("vitest/globals");
+      expect(read("tsconfig.json")).toBe(original);
+    }
+  });
+
+  it("Vitest の開発用固定バージョンを peer の範囲より優先する", () => {
+    fs.writeFileSync(
+      file("package.json"),
+      JSON.stringify({
+        devDependencies: { vitest: "3.2.6" },
+        peerDependencies: { vitest: "^3 || ^4" },
+      }),
+    );
+    const preview = run("-c", "vitest", "--dry-run");
+    expect(preview.status).toBe(0);
+    expect(preview.stdout).toContain("@vitest/coverage-v8@3.2.6");
+  });
+
+  it.each(["optionalDependencies", "peerDependencies"])(
+    "%s の旧TypeScriptにもビルドモードを追加しない",
+    (key) => {
+      fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+      fs.writeFileSync(file("package.json"), JSON.stringify({ [key]: { typescript: "5.5.4" } }));
+      expect(run("-c", "typescript", "--skip-install").status).toBe(0);
+      expect(JSON.parse(read("package.json")).scripts).toBeUndefined();
+    },
+  );
 
   it("gitignore 未選択時は既存の内容を保持する", () => {
     fs.writeFileSync(file(".gitignore"), "node_modules/\n");

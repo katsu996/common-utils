@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { log } = require("@clack/prompts");
 
-const { collectScripts } = require("./config-files");
+const { CONFIG_FILES } = require("./config-files-data");
+const { dependencySpec, resolvedVersion } = require("./dependencies");
 const { globalOptions } = require("./utils/global-options");
 
 function readPackageJson(projectDir) {
@@ -70,25 +71,33 @@ function mergeScripts(packageJson, selectedScripts) {
   return { scripts, skipped };
 }
 
-function updatePackageJsonExisting(selectedConfigs) {
-  return applyPackageScripts(selectedConfigs, { isNew: false });
+function collectScripts({ selected, hasReferences }, projectDir, pkg) {
+  const scripts = {};
+  for (const file of CONFIG_FILES) {
+    if (selected.includes(file.id)) Object.assign(scripts, file.scripts);
+  }
+  if (scripts["type-check"] && hasReferences) {
+    const version = resolvedVersion(projectDir, "typescript", dependencySpec(pkg, "typescript"));
+    if (version && /^(?:[0-4]\.|5\.[0-5]\.)/.test(version)) {
+      if (!pkg.scripts?.["type-check"])
+        console.warn(
+          "プロジェクト参照の型チェックには TypeScript 5.6 以上が必要です。type-check は追加しません",
+        );
+      delete scripts["type-check"];
+    } else {
+      scripts["type-check"] = CONFIG_FILES.find((file) => file.id === "typescript").referenceScript;
+    }
+  }
+  return scripts;
 }
 
-function updatePackageJson(projectDir, selectedConfigs) {
-  return applyPackageScripts(selectedConfigs, { isNew: true, projectDir });
-}
-
-function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
+function updatePackageJson(dir, plan, isNew = false) {
   try {
-    const dir = isNew ? projectDir : process.cwd();
     const packageJsonPath = path.join(dir, "package.json");
     const packageJson = isNew && globalOptions.dryRun ? {} : readPackageJson(dir);
     const before = JSON.stringify(packageJson);
 
-    const { scripts, skipped } = mergeScripts(
-      packageJson,
-      collectScripts(selectedConfigs, dir, packageJson),
-    );
+    const { scripts, skipped } = mergeScripts(packageJson, collectScripts(plan, dir, packageJson));
     if (isNew) packageJson.type ??= "module";
     if (JSON.stringify(packageJson) === before) return { success: true, scripts, skipped };
     const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
@@ -110,6 +119,6 @@ function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
 module.exports = {
   readPackageJson,
   validateProjectName,
-  updatePackageJsonExisting,
+  collectScripts,
   updatePackageJson,
 };

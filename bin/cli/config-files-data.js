@@ -96,7 +96,6 @@ const CONFIG_FILES = [
     destination: ".gitignore",
     dependencies: [],
     scripts: {},
-    isSpecial: true,
   },
 ];
 

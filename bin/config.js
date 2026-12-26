@@ -6,20 +6,18 @@ const { setupProcessHandlers, handleError } = require("./cli/utils/errors");
 const { setGlobalOptions } = require("./cli/utils/global-options");
 const { initCommand } = require("./cli/commands/init");
 const { updateCommand } = require("./cli/commands/update");
-const { listCommand } = require("./cli/commands/list");
+const { showConfigList } = require("./cli/ui/display");
 const packageJson = require("../package.json");
 
 function createProgram(dependencies = {}) {
   const {
     fsModule = fs,
-    pathModule = path,
     programRef = program,
     setupProcessHandlersFn = setupProcessHandlers,
     setGlobalOptionsFn = setGlobalOptions,
     initCommandFn = initCommand,
     updateCommandFn = updateCommand,
-    listCommandFn = listCommand,
-    packageJsonRef = packageJson,
+    listCommandFn = showConfigList,
     processRef = process,
   } = dependencies;
 
@@ -27,7 +25,7 @@ function createProgram(dependencies = {}) {
   programRef
     .name("katsu-config")
     .description("@katsu996/common-utils 設定ツール")
-    .version(packageJsonRef.version, "-V, --version", "バージョン番号を表示")
+    .version(packageJson.version, "-V, --version", "バージョン番号を表示")
     .helpOption("-h, --help", "ヘルプを表示")
     .option("-c, --config <ids>", "設定ファイルIDをカンマ区切りで指定")
     .option("-n, --dry-run", "変更を実行せずプレビュー")
@@ -61,7 +59,7 @@ function createProgram(dependencies = {}) {
     .action(updateCommandFn);
   programRef.command("list").description("利用可能な設定ファイル一覧を表示").action(listCommandFn);
   programRef.action(async () => {
-    const hasPackage = fsModule.existsSync(pathModule.join(processRef.cwd(), "package.json"));
+    const hasPackage = fsModule.existsSync(path.join(processRef.cwd(), "package.json"));
     if (hasPackage) {
       await updateCommandFn();
     } else {

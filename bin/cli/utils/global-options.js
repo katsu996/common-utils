@@ -1,9 +1,15 @@
-const globalOptions = {
+const defaults = {
   config: null,
   overwrite: false,
   skipInstall: false,
   dryRun: false,
 };
+
+const globalOptions = { ...defaults };
+
+function resetGlobalOptions() {
+  Object.assign(globalOptions, defaults);
+}
 
 function setGlobalOptions(options) {
   if (options.config !== undefined) globalOptions.config = options.config;
@@ -12,4 +18,4 @@ function setGlobalOptions(options) {
   if (options.dryRun !== undefined) globalOptions.dryRun = options.dryRun;
 }
 
-module.exports = { globalOptions, setGlobalOptions };
+module.exports = { globalOptions, setGlobalOptions, resetGlobalOptions };

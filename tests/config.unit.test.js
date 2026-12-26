@@ -8,14 +8,12 @@ const { createProgram, runCli } = require("../bin/config");
 function createDependencies(overrides = {}) {
   return {
     fsModule: { existsSync: vi.fn().mockReturnValue(false) },
-    pathModule: { join: (...parts) => parts.join("/") },
     programRef: new Command(),
     setupProcessHandlersFn: vi.fn(),
     setGlobalOptionsFn: vi.fn(),
     initCommandFn: vi.fn().mockResolvedValue(undefined),
     updateCommandFn: vi.fn().mockResolvedValue(undefined),
     listCommandFn: vi.fn().mockResolvedValue(undefined),
-    packageJsonRef: { version: "1.2.3" },
     processRef: { cwd: () => "/workspace" },
     ...overrides,
   };
@@ -95,21 +93,8 @@ describe("config CLI", () => {
   });
 
   it("予期しない CLI 例外を handleError と終了コードへ委譲する", async () => {
-    const command = {
-      description: vi.fn().mockReturnThis(),
-      action: vi.fn().mockReturnThis(),
-    };
-    const programRef = {
-      name: vi.fn().mockReturnThis(),
-      description: vi.fn().mockReturnThis(),
-      version: vi.fn().mockReturnThis(),
-      helpOption: vi.fn().mockReturnThis(),
-      option: vi.fn().mockReturnThis(),
-      hook: vi.fn().mockReturnThis(),
-      command: vi.fn().mockReturnValue(command),
-      action: vi.fn().mockReturnThis(),
-      parseAsync: vi.fn().mockRejectedValue(new Error("parse failed")),
-    };
+    const { programRef } = dependencies;
+    vi.spyOn(programRef, "parseAsync").mockRejectedValue(new Error("parse failed"));
     const processRef = { cwd: () => "/workspace", exit: vi.fn() };
     const handleErrorFn = vi.fn();
 
@@ -128,21 +113,10 @@ describe("config CLI", () => {
   });
 
   it("必須値欠落エラーでは重複したエラー表示を行わず終了する", async () => {
-    const command = {
-      description: vi.fn().mockReturnThis(),
-      action: vi.fn().mockReturnThis(),
-    };
-    const programRef = {
-      name: vi.fn().mockReturnThis(),
-      description: vi.fn().mockReturnThis(),
-      version: vi.fn().mockReturnThis(),
-      helpOption: vi.fn().mockReturnThis(),
-      option: vi.fn().mockReturnThis(),
-      hook: vi.fn().mockReturnThis(),
-      command: vi.fn().mockReturnValue(command),
-      action: vi.fn().mockReturnThis(),
-      parseAsync: vi.fn().mockRejectedValue({ code: "commander.missingMandatoryOptionValue" }),
-    };
+    const { programRef } = dependencies;
+    vi.spyOn(programRef, "parseAsync").mockRejectedValue({
+      code: "commander.missingMandatoryOptionValue",
+    });
     const processRef = { cwd: () => "/workspace", exit: vi.fn() };
     const handleErrorFn = vi.fn();
 

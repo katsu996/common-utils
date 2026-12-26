@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const packageUtils = require("../bin/cli/package");
-const { setGlobalOptions } = require("../bin/cli/utils/global-options");
+const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 
 function writePackageJson(directory, value) {
   fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify(value, null, 2));
@@ -14,16 +14,34 @@ function writePackageJson(directory, value) {
 
 describe("package utilities", () => {
   let temporaryDirectory;
-  let originalDirectory;
 
   beforeEach(() => {
-    originalDirectory = process.cwd();
     temporaryDirectory = createTempDirectory();
   });
 
-  afterEach(() => {
-    process.chdir(originalDirectory);
-    setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
+  afterEach(resetGlobalOptions);
+
+  function update(selected, isNew = false) {
+    return packageUtils.updatePackageJson(temporaryDirectory, { selected }, isNew);
+  }
+
+  it("プロジェクト参照には対応した TypeScript でのみビルドモードを使う", () => {
+    const scripts = (typescript) =>
+      packageUtils.collectScripts(
+        { selected: ["typescript"], hasReferences: true },
+        temporaryDirectory,
+        { devDependencies: { typescript } },
+      );
+    expect(scripts("5.6.3")["type-check"]).toBe("tsc -b --noEmit");
+    expect(scripts("5.5.4")).not.toHaveProperty("type-check");
+  });
+
+  it("scripts のない package.json にスクリプトを追加する", () => {
+    writePackageJson(temporaryDirectory, { name: "demo" });
+    expect(update(["typescript"])).toMatchObject({
+      success: true,
+      scripts: { "type-check": "tsc --noEmit" },
+    });
   });
 
   it.each([
@@ -61,9 +79,8 @@ describe("package utilities", () => {
       devDependencies: { vite: "^8.2.1" },
       scripts: { existing: "node existing.js" },
     });
-    process.chdir(temporaryDirectory);
 
-    const result = packageUtils.updatePackageJsonExisting(["typescript"]);
+    const result = update(["typescript"]);
     const updated = JSON.parse(
       fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8"),
     );
@@ -86,7 +103,7 @@ describe("package utilities", () => {
       devDependencies: { vitest: "4.1.10" },
     });
 
-    const result = packageUtils.updatePackageJson(temporaryDirectory, ["vitest"]);
+    const result = update(["vitest"], true);
     const updated = JSON.parse(
       fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8"),
     );
@@ -107,7 +124,7 @@ describe("package utilities", () => {
       scripts: { lint: "custom lint", test: "vitest" },
     });
 
-    const result = packageUtils.updatePackageJson(temporaryDirectory, ["biome", "vitest"]);
+    const result = update(["biome", "vitest"], true);
     const updated = JSON.parse(
       fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8"),
     );
@@ -124,11 +141,10 @@ describe("package utilities", () => {
       name: "demo-project",
       scripts: {},
     });
-    process.chdir(temporaryDirectory);
     setGlobalOptions({ dryRun: true });
     const before = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
-    const result = packageUtils.updatePackageJsonExisting(["typescript"]);
+    const result = update(["typescript"]);
     const after = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
     expect(after).toBe(before);
@@ -147,7 +163,7 @@ describe("package utilities", () => {
     setGlobalOptions({ dryRun: true });
     const before = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
-    const result = packageUtils.updatePackageJson(temporaryDirectory, ["typescript", "vitest"]);
+    const result = update(["typescript", "vitest"], true);
     const after = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
     expect(after).toBe(before);
@@ -160,12 +176,8 @@ describe("package utilities", () => {
 
   it("読み取りに失敗した場合は更新失敗結果を返す", () => {
     fs.writeFileSync(path.join(temporaryDirectory, "package.json"), "{");
-    process.chdir(temporaryDirectory);
-
-    expect(packageUtils.updatePackageJsonExisting(["typescript"])).toMatchObject({
-      success: false,
-    });
-    expect(packageUtils.updatePackageJson(temporaryDirectory, ["typescript"])).toMatchObject({
+    expect(update(["typescript"])).toMatchObject({ success: false });
+    expect(update(["typescript"], true)).toMatchObject({
       success: false,
     });
   });

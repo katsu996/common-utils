@@ -1,29 +1,24 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { validateProjectName, readPackageJson } = require("../package");
+const { validateProjectName, readPackageJson, updatePackageJson } = require("../package");
 const { log } = require("@clack/prompts");
 const { theme } = require("../ui/theme");
 const { globalOptions } = require("../utils/global-options");
-const { CONFIG_FILES, applyConfigFile } = require("../config-files");
+const { CONFIG_FILES } = require("../config-files-data");
+const { applyConfigFile, planConfigFiles } = require("../config-files");
+const { updateGitignore } = require("../gitignore");
+const { collectDependencies } = require("../dependencies");
 
 function createProjectService(dependencies = {}) {
-  const {
-    spawnFn = spawn,
-    logRef = log,
-    themeModule = theme,
-    globalOptionsRef = globalOptions,
-    configFiles = CONFIG_FILES,
-    applyConfigFileFn = applyConfigFile,
-    processRef = process,
-  } = dependencies;
+  const { spawnFn = spawn, logRef = log, processRef = process } = dependencies;
 
   function spawnAsync(command, args, cwd) {
     return new Promise((resolve, reject) => {
       const isWindows = processRef.platform === "win32";
       const child = spawnFn(command, args, {
         cwd,
-        stdio: globalOptionsRef.dryRun ? "pipe" : "inherit",
+        stdio: "inherit",
         shell: isWindows,
       });
       child.on("close", (code) => {
@@ -45,8 +40,8 @@ function createProjectService(dependencies = {}) {
     if (target && (!target.isDirectory() || fs.readdirSync(dir).length > 0)) {
       throw new Error(`空のディレクトリを指定してください: ${dir}`);
     }
-    if (globalOptionsRef.dryRun) {
-      logRef.info(themeModule.warning(`[DRY RUN] pnpm create vite ${projectName} --no-immediate`));
+    if (globalOptions.dryRun) {
+      logRef.info(theme.warning(`[DRY RUN] pnpm create vite ${projectName} --no-immediate`));
       return {};
     }
     logRef.info("Viteプロジェクトを作成中...");
@@ -58,7 +53,7 @@ function createProjectService(dependencies = {}) {
   }
 
   async function installDependencies(projectDir, dependenciesToInstall) {
-    if (globalOptionsRef.skipInstall) {
+    if (globalOptions.skipInstall) {
       logRef.info("依存関係のインストールをスキップしました");
       return;
     }
@@ -66,8 +61,8 @@ function createProjectService(dependencies = {}) {
     const args = dependenciesToInstall.length
       ? ["add", "-D", "--save-exact", ...dependenciesToInstall]
       : ["install"];
-    if (globalOptionsRef.dryRun) {
-      logRef.info(themeModule.warning(`[DRY RUN] pnpm ${args.join(" ")}`));
+    if (globalOptions.dryRun) {
+      logRef.info(theme.warning(`[DRY RUN] pnpm ${args.join(" ")}`));
       return;
     }
     logRef.info("依存関係をインストール中...");
@@ -75,31 +70,48 @@ function createProjectService(dependencies = {}) {
     logRef.success("依存関係のインストールが完了しました");
   }
 
-  function applyConfigFiles(projectDir, selectedConfigs, existingIds) {
-    const results = [];
-    const normalConfigs = selectedConfigs.filter((id) => id !== "gitignore");
-    const replacing = globalOptionsRef.overwrite
-      ? normalConfigs.filter((id) => existingIds?.has(id))
-      : [];
-    for (const configId of normalConfigs) {
-      const configFile = configFiles.find((file) => file.id === configId);
-      if (configFile) {
-        const result = applyConfigFileFn(configFile, projectDir, replacing.includes(configId), {
-          selected: normalConfigs,
-          replacing,
-        });
-        results.push(existingIds ? { ...result, wasExisting: existingIds.has(configId) } : result);
+  async function applyProject(projectDir, selected, pkg, existingIds) {
+    const isNew = !existingIds;
+    const missing = collectDependencies(selected, pkg, projectDir);
+    const plan = planConfigFiles(projectDir, selected, existingIds);
+    if (plan.warning) logRef.warning(plan.warning);
+    const results = applyConfigFiles(projectDir, plan, existingIds);
+    if (results.some((result) => !result.success)) return { results };
+    if (isNew || missing.length) {
+      try {
+        await installDependencies(projectDir, missing);
+      } catch (error) {
+        const applied = results.filter((result) => !result.skipped).map((result) => result.file);
+        if (applied.length) logRef.warning(`適用済みの設定ファイル: ${applied.join(", ")}`);
+        throw error;
       }
     }
-    return results;
+    const packageUpdateResult =
+      isNew || selected.some((id) => id !== "gitignore")
+        ? updatePackageJson(projectDir, plan, isNew)
+        : { success: true };
+    return { results, packageUpdateResult };
   }
 
   return {
-    spawnAsync,
     createViteProject,
     installDependencies,
-    applyConfigFiles,
+    applyProject,
   };
+}
+
+function applyConfigFiles(projectDir, plan, existingIds) {
+  // Biome は .gitignore の有無で内容が変わるため先に処理する。
+  const ignore = plan.selected.includes("gitignore") && updateGitignore(projectDir);
+  const results = [];
+  for (const id of plan.selected) {
+    if (id === "gitignore") continue;
+    const file = CONFIG_FILES.find((entry) => entry.id === id);
+    const result = applyConfigFile(file, projectDir, plan);
+    results.push(existingIds ? { ...result, wasExisting: existingIds.has(id) } : result);
+  }
+  if (ignore) results.push({ ...ignore, file: ".gitignore" });
+  return results;
 }
 
 const projectService = createProjectService();
