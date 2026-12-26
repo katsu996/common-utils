@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createProjectService } = require("../bin/cli/services/project");
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
+const { checkConfigFileStatus } = require("../bin/cli/config-files");
 
 describe("project service", () => {
   let dir, child, spawnFn, logRef, processRef, service;
@@ -21,7 +21,6 @@ describe("project service", () => {
     processRef = { platform: "linux", cwd: () => dir };
     service = createProjectService({ spawnFn, logRef, processRef });
   });
-  afterEach(resetGlobalOptions);
 
   it("Vite プロジェクトを作成し、生成済みのマニフェストを返す", async () => {
     const creating = service.createViteProject("sample-app");
@@ -62,9 +61,8 @@ describe("project service", () => {
   });
 
   it("dry-run では作成・インストールせずコマンドを表示する", async () => {
-    setGlobalOptions({ dryRun: true });
-    await service.createViteProject("demo");
-    await service.installDependencies(dir, ["typescript", "vitest"]);
+    await service.createViteProject("demo", { dryRun: true });
+    await service.installDependencies(dir, ["typescript", "vitest"], { dryRun: true });
     expect(spawnFn).not.toHaveBeenCalled();
     expect(logRef.info).toHaveBeenCalledWith(
       expect.stringContaining("[DRY RUN] pnpm create vite demo --no-immediate"),
@@ -88,13 +86,17 @@ describe("project service", () => {
   });
 
   it("init では --overwrite でもテンプレートを維持し、追加依存がなくても install する", async () => {
-    setGlobalOptions({ overwrite: true });
     fs.writeFileSync(file("package.json"), "{}");
     fs.writeFileSync(file("vite.config.ts"), "original");
-    const applying = service.applyProject(dir, ["vite"], { devDependencies: { vite: "^8" } });
+    const applying = service.applyProject(
+      dir,
+      ["vite"],
+      { devDependencies: { vite: "^8" } },
+      { isNew: true, overwrite: true },
+    );
     child.emit("close", 0);
     const { results } = await applying;
-    expect(results[0]).toMatchObject({ skipped: true });
+    expect(results[0]).toMatchObject({ action: "keep" });
     expect(read("vite.config.ts")).toBe("original");
     expect(JSON.parse(read("package.json")).type).toBe("module");
     expect(spawnFn).toHaveBeenCalledWith(
@@ -108,26 +110,25 @@ describe("project service", () => {
     const pkg = { devDependencies: { typescript: "5.6.3", "@types/node": "22" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
     fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
-    const result = await service.applyProject(dir, ["typescript"], pkg, new Set(["typescript"]));
-    expect(result.results[0]).toMatchObject({ wasExisting: true, skipped: true });
+    const result = await service.applyProject(dir, ["typescript"], pkg);
+    expect(result.results[0]).toMatchObject({ action: "keep" });
     expect(spawnFn).not.toHaveBeenCalled();
     expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc -b --noEmit");
   });
 
   it("gitignore を Biome より先に適用し、選択順に作成と更新を報告する", async () => {
-    setGlobalOptions({ overwrite: true, skipInstall: true });
     fs.writeFileSync(file("package.json"), "{}");
     fs.writeFileSync(file("vite.config.ts"), "original");
     const { results } = await service.applyProject(
       dir,
       ["biome", "vite", "gitignore"],
       {},
-      new Set(["vite"]),
+      { status: checkConfigFileStatus(dir, { overwrite: true }), skipInstall: true },
     );
-    expect(results.map(({ file, wasExisting }) => [file, wasExisting])).toEqual([
-      ["biome.jsonc", false],
-      ["vite.config.ts", true],
-      [".gitignore", false],
+    expect(results.map(({ file, action }) => [file, action])).toEqual([
+      ["biome.jsonc", "create"],
+      ["vite.config.ts", "overwrite"],
+      [".gitignore", "create"],
     ]);
     expect(read("biome.jsonc")).toContain('"useIgnoreFile": true');
     expect(read("vite.config.ts")).not.toBe("original");
@@ -136,15 +137,30 @@ describe("project service", () => {
 
   it("依存の導入失敗時は既存設定を除いた適用済みファイルを伝える", async () => {
     fs.writeFileSync(file("vite.config.ts"), "original");
-    const applying = service.applyProject(dir, ["vite", "typescript"], {}, new Set(["vite"]));
+    const applying = service.applyProject(dir, ["vite", "typescript"], {});
     child.emit("close", 1);
     await expect(applying).rejects.toThrow("pnpm");
     expect(logRef.warning).toHaveBeenCalledWith("適用済みの設定ファイル: tsconfig.json");
   });
 
+  it("導入後に Vitest とカバレッジのバージョンがずれたら完了と扱わない", async () => {
+    fs.writeFileSync(file("package.json"), "{}");
+    const applying = service.applyProject(dir, ["vitest"], {});
+    for (const [name, version] of [
+      ["vitest", "4.1.12"],
+      ["@vitest/coverage-v8", "3.2.6"],
+    ]) {
+      fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
+      fs.writeFileSync(file(`node_modules/${name}/package.json`), JSON.stringify({ version }));
+    }
+    child.emit("close", 0);
+    await expect(applying).rejects.toThrow("揃えて");
+    expect(read("package.json")).toBe("{}");
+  });
+
   it("gitignore 単独の更新では依存の導入や package.json の書き換えをしない", async () => {
     fs.writeFileSync(file("package.json"), "{}");
-    const { packageUpdateResult } = await service.applyProject(dir, ["gitignore"], {}, new Set());
+    const { packageUpdateResult } = await service.applyProject(dir, ["gitignore"], {});
     expect(packageUpdateResult.success).toBe(true);
     expect(spawnFn).not.toHaveBeenCalled();
     expect(read("package.json")).toBe("{}");
@@ -159,7 +175,6 @@ describe("project service", () => {
         dir,
         ["typescript", "gitignore"],
         {},
-        new Set(),
       );
       expect(results).toContainEqual(expect.objectContaining({ file: name, success: false }));
       expect(results).toContainEqual(expect.objectContaining({ success: true }));

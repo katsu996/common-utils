@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,27 +14,21 @@ function run(cwd, command, ...args) {
 }
 
 function expectFailure(cwd, pattern, ...args) {
-  assert.throws(
-    () =>
-      execFileSync("pnpm", args, {
-        cwd,
-        stdio: "pipe",
-        encoding: "utf8",
-        env: { ...process.env, NO_COLOR: "1" },
-      }),
-    (error) => {
-      assert.match(`${error.stdout}\n${error.stderr}`, pattern);
-      return error.status > 0;
-    },
-  );
+  const result = spawnSync("pnpm", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, NO_COLOR: "1" },
+  });
+  if (result.error) throw result.error;
+  assert.ok(result.status && result.status > 0);
+  assert.match(`${result.stdout}\n${result.stderr}`, pattern);
 }
 
 function packPackage() {
   run(process.cwd(), "pnpm", "pack", "--pack-destination", root);
-  return join(
-    root,
-    readdirSync(root).find((name) => name.endsWith(".tgz")),
-  );
+  const archive = readdirSync(root).find((name) => name.endsWith(".tgz"));
+  assert.ok(archive);
+  return join(root, archive);
 }
 
 const name = "@katsu996/common-utils";
@@ -87,7 +81,7 @@ function testGeneratedConfigs() {
   run(app, "pnpm", "exec", "biome", "lint", "src");
   apply(app, "oxc");
   const rules = JSON.parse(
-    execFileSync("pnpm", ["exec", "oxlint", "--print-config"], { cwd: app }),
+    execFileSync("pnpm", ["exec", "oxlint", "--print-config"], { cwd: app, encoding: "utf8" }),
   ).rules;
   assert.equal(rules["no-debugger"], "deny");
   const vendor = join(app, "node_modules", "fixture");
@@ -133,7 +127,9 @@ function testCleanCheckout() {
   writeFileSync(join(checkout, "src/example.tsx"), "export const value = 1;");
   writeFileSync(tsx, 'import {value} from "@/example"; test("tsx", () => expect(value).toBe(1));');
   run(checkout, "pnpm", "exec", "vitest", "run", "--coverage");
-  const summary = JSON.parse(readFileSync(join(checkout, "coverage/coverage-summary.json")));
+  const summary = JSON.parse(
+    readFileSync(join(checkout, "coverage/coverage-summary.json"), "utf8"),
+  );
   assert.ok(
     Object.entries(summary).some(
       ([file, data]) => file.endsWith("example.tsx") && data.lines.covered > 0,
@@ -173,9 +169,9 @@ function testReactTemplate() {
     "--no-immediate",
     "--no-interactive",
   );
-  const original = JSON.parse(readFileSync(join(react, "package.json")));
+  const original = JSON.parse(readFileSync(join(react, "package.json"), "utf8"));
   apply(react, "typescript,vite,vitest,oxc,mise,gitignore");
-  const updated = JSON.parse(readFileSync(join(react, "package.json")));
+  const updated = JSON.parse(readFileSync(join(react, "package.json"), "utf8"));
   for (const [dep, version] of Object.entries(original.devDependencies))
     assert.equal(updated.devDependencies[dep], version);
   run(react, "pnpm", "build");
@@ -204,15 +200,20 @@ function testLegacyVitest() {
     'import {test,expect} from "vitest";import {value} from "~/value";test("legacy",()=>expect(value).toBe(1));',
   );
   run(legacy, "pnpm", "exec", "vitest", "run");
-  execFileSync(process.execPath, [cli, "update", "-c", "vitest"], {
+  execFileSync(process.execPath, [cli, "update", "-c", "typescript,vitest"], {
     cwd: legacy,
     stdio: "inherit",
     env: { ...process.env, PNPM_CONFIG_IGNORE_SCRIPTS: "true" },
   });
-  assert.equal(
-    JSON.parse(readFileSync(join(legacy, "package.json"))).devDependencies["@vitest/coverage-v8"],
-    "3.2.6",
-  );
+  const { devDependencies } = JSON.parse(readFileSync(join(legacy, "package.json"), "utf8"));
+  assert.equal(devDependencies.vitest, "3.2.6");
+  assert.equal(devDependencies["@vitest/coverage-v8"], "3.2.6");
+  assert.equal(devDependencies.typescript, "6.0.3");
+  // Vite の独自エイリアスは TypeScript 側にも利用者が設定する。
+  const config = JSON.parse(readFileSync(join(legacy, "tsconfig.json"), "utf8"));
+  config.compilerOptions.paths["~/*"] = ["./src/*"];
+  writeFileSync(join(legacy, "tsconfig.json"), JSON.stringify(config));
+  run(legacy, "pnpm", "type-check");
   run(legacy, "pnpm", "exec", "vitest", "run", "--coverage");
   run(legacy, "git", "init", "-q");
   mkdirSync(join(legacy, "dist"));

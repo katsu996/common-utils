@@ -1,21 +1,18 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const pc = require("picocolors");
 const { parse } = require("jsonc-parser");
-const { globalOptions } = require("./utils/global-options");
-const { CONFIG_FILES } = require("./config-files-data");
+const { CONFIG_FILES, getConfig } = require("./config-files-data");
 
 function validateConfigIds(configIds) {
-  const validIds = CONFIG_FILES.map((f) => f.id);
-  const invalidIds = configIds.filter((id) => !validIds.includes(id));
-  if (invalidIds.length > 0) {
-    console.error(`${pc.red("エラー:")} 無効な設定ファイルID: ${invalidIds.join(", ")}`);
-    console.error(`  利用可能なID: ${validIds.join(", ")}`);
-    process.exit(1);
+  const validIds = CONFIG_FILES.map((file) => file.id);
+  const invalid = configIds.filter((id) => !validIds.includes(id));
+  if (invalid.length) {
+    throw new Error(
+      `無効な設定ファイルID: ${invalid.join(", ")}\n  利用可能なID: ${validIds.join(", ")}`,
+    );
   }
-  if (configIds.includes("oxc") && configIds.includes("biome")) {
-    console.error(`${pc.red("エラー:")} OXCとBiomeは同時に選択できません`);
-    process.exit(1);
+  if (configIds.filter((id) => getConfig(id).category === "linter").length > 1) {
+    throw new Error("OXCとBiomeは同時に選択できません");
   }
 }
 
@@ -25,29 +22,32 @@ function existingDestination(file, projectDir) {
   );
 }
 
-function checkConfigFileStatus(projectDir = process.cwd()) {
+function checkConfigFileStatus(projectDir, { overwrite = false } = {}) {
   return CONFIG_FILES.map((file) => {
     const existing = existingDestination(file, projectDir);
-    return { ...file, destination: existing || file.destination, exists: !!existing };
+    let action = "create";
+    if (existing) {
+      if (file.id === "gitignore") action = "append";
+      else action = overwrite && existing === file.destination ? "overwrite" : "keep";
+    }
+    return { id: file.id, destination: existing || file.destination, exists: !!existing, action };
   });
 }
 
-// 選択順や dry-run によらず、保持する設定と生成予定の設定を区別する。
-function planConfigFiles(projectDir, selected, existingIds) {
-  const replacing =
-    globalOptions.overwrite && existingIds
-      ? selected.filter((id) => existingIds.has(id) && id !== "gitignore")
-      : [];
-  const plan = { selected, replacing };
+// 選択されていない設定は --overwrite でも保持する。
+function planConfigFiles(projectDir, selected, status = checkConfigFileStatus(projectDir)) {
+  const byId = new Map(status.map((entry) => [entry.id, entry]));
+  const files = selected.map((id) => ({ ...byId.get(id) }));
+  const plan = { selected, files };
   if (!selected.includes("typescript") && !selected.includes("vitest")) return plan;
 
   function retained(id) {
-    const file = CONFIG_FILES.find((entry) => entry.id === id);
-    const name = existingDestination(file, projectDir);
-    if (!name || (name === file.destination && replacing.includes(id))) return;
+    const entry = byId.get(id);
+    if (!entry?.exists || (selected.includes(id) && entry.action === "overwrite")) return;
+    const name = entry.destination;
     const config = path.join(projectDir, name);
     if (!fs.lstatSync(config).isFile()) return { name };
-    return { name, content: fs.readFileSync(config, "utf8"), source: file.source };
+    return { name, content: fs.readFileSync(config, "utf8"), source: getConfig(id).source };
   }
 
   function isTemplate(config) {
@@ -59,12 +59,15 @@ function planConfigFiles(projectDir, selected, existingIds) {
   }
 
   const vitest = retained("vitest");
+  const testFile = files.find((file) => file.id === "vitest");
   if (vitest) plan.vitestGlobals = isTemplate(vitest);
-  else if (replacing.includes("vitest")) plan.vitestGlobals = true;
-  else if (selected.includes("vitest")) {
+  else if (testFile?.action === "overwrite") plan.vitestGlobals = true;
+  else if (testFile) {
     const vite = retained("vite");
-    if (vite && !isTemplate(vite)) plan.keepVite = vite.name;
-    else plan.vitestGlobals = true;
+    if (vite && !isTemplate(vite)) {
+      testFile.action = "keep";
+      testFile.warning = `${vite.name} を引き続き Vitest で使うため ${testFile.destination} は生成しません。必要な test 設定は ${vite.name} に追加してください`;
+    } else plan.vitestGlobals = true;
   }
 
   if (!selected.includes("typescript") && !plan.vitestGlobals) return plan;
@@ -84,42 +87,28 @@ function planConfigFiles(projectDir, selected, existingIds) {
   return plan;
 }
 
-function applyConfigFile(file, projectDir = process.cwd(), plan = {}) {
-  const { source, destination, contentModifier } = file;
-  const fullDestination = path.join(projectDir, destination);
-  if (!source) return { success: false, file: destination, error: "source path is not defined" };
-
+function applyConfigFile(
+  { id, destination, action, exists, warning },
+  projectDir,
+  { vitestGlobals, dryRun },
+) {
+  const file = getConfig(id);
+  const result = { file: destination, action, success: true };
   try {
     const existing = existingDestination(file, projectDir);
-    if (existing) {
-      if (!fs.lstatSync(path.join(projectDir, existing)).isFile()) {
-        throw new Error(`${existing} が通常ファイルではありません`);
-      }
-      if (!plan.replacing?.includes(file.id) || existing !== destination) {
-        return { success: true, file: existing, skipped: true };
-      }
+    if (existing && !fs.lstatSync(path.join(projectDir, existing)).isFile()) {
+      throw new Error(`${existing} が通常ファイルではありません`);
     }
-    if (file.id === "vitest" && plan.keepVite) {
-      return {
-        success: true,
-        skipped: true,
-        file: destination,
-        warning: `${plan.keepVite} を引き続き Vitest で使うため ${destination} は生成しません。必要な test 設定は ${plan.keepVite} に追加してください`,
-      };
+    if (existing !== (exists ? destination : undefined)) {
+      throw new Error("選択後に設定ファイルの状態が変わりました。再実行してください");
     }
-    let content = fs.readFileSync(source, "utf8");
-    if (contentModifier) content = contentModifier(content, projectDir, plan.vitestGlobals);
-    if (globalOptions.dryRun) {
-      return {
-        success: true,
-        file: destination,
-        dryRun: true,
-        wouldCreate: !existing,
-        wouldUpdate: !!existing,
-      };
-    }
-    fs.writeFileSync(fullDestination, content, { flag: existing ? "w" : "wx" });
-    return { success: true, file: destination };
+    if (action === "keep") return { ...result, warning };
+    if (!file.source) throw new Error("テンプレートが未定義です");
+    let content = fs.readFileSync(file.source, "utf8");
+    if (file.contentModifier) content = file.contentModifier(content, projectDir, vitestGlobals);
+    if (dryRun) return { ...result, dryRun: true };
+    fs.writeFileSync(path.join(projectDir, destination), content, { flag: existing ? "w" : "wx" });
+    return result;
   } catch (error) {
     return { success: false, file: destination, error: error.message };
   }

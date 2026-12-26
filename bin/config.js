@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
-const { program } = require("commander");
+const { Command } = require("commander");
 const { setupProcessHandlers, handleError } = require("./cli/utils/errors");
-const { setGlobalOptions } = require("./cli/utils/global-options");
+const { validateConfigIds } = require("./cli/config-files");
 const { initCommand } = require("./cli/commands/init");
 const { updateCommand } = require("./cli/commands/update");
 const { showConfigList } = require("./cli/ui/display");
@@ -12,15 +12,15 @@ const packageJson = require("../package.json");
 function createProgram(dependencies = {}) {
   const {
     fsModule = fs,
-    programRef = program,
+    programRef = new Command(),
     setupProcessHandlersFn = setupProcessHandlers,
-    setGlobalOptionsFn = setGlobalOptions,
     initCommandFn = initCommand,
     updateCommandFn = updateCommand,
     listCommandFn = showConfigList,
     processRef = process,
   } = dependencies;
 
+  let options;
   setupProcessHandlersFn();
   programRef
     .name("katsu-config")
@@ -41,30 +41,31 @@ function createProgram(dependencies = {}) {
               .filter(Boolean)
           : null;
       if (configIds?.length === 0) thisCommand.error("エラー: 設定ファイルIDを指定してください");
-      setGlobalOptionsFn({
-        config: configIds && [...new Set(configIds)],
+      const config = configIds && [...new Set(configIds)];
+      if (config) validateConfigIds(config);
+      options = {
+        config,
         overwrite: !!opts.overwrite,
-        dryRun: opts.dryRun || false,
-        skipInstall: opts.skipInstall || false,
-      });
+        dryRun: !!opts.dryRun,
+        skipInstall: !!opts.skipInstall,
+      };
     });
 
   programRef
     .command("init")
     .description("新規プロジェクトを作成（Vite + 設定ファイル）")
-    .action(initCommandFn);
+    .action(() => initCommandFn(options));
   programRef
     .command("update")
     .description("既存プロジェクトの設定ファイルを更新")
-    .action(updateCommandFn);
-  programRef.command("list").description("利用可能な設定ファイル一覧を表示").action(listCommandFn);
+    .action(() => updateCommandFn(options));
+  programRef
+    .command("list")
+    .description("利用可能な設定ファイル一覧を表示")
+    .action(() => listCommandFn());
   programRef.action(async () => {
     const hasPackage = fsModule.existsSync(path.join(processRef.cwd(), "package.json"));
-    if (hasPackage) {
-      await updateCommandFn();
-    } else {
-      await initCommandFn();
-    }
+    await (hasPackage ? updateCommandFn : initCommandFn)(options);
   });
 
   return programRef;
@@ -76,10 +77,8 @@ async function runCli(dependencies = {}) {
   try {
     await cli.parseAsync(argv);
   } catch (error) {
-    if (error?.code !== "commander.missingMandatoryOptionValue") {
-      handleErrorFn(error);
-    }
-    processRef.exit(1);
+    if (error?.code === "commander.missingMandatoryOptionValue") processRef.exit(1);
+    else handleErrorFn(error);
   }
 }
 

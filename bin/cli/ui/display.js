@@ -1,7 +1,6 @@
-const { intro, log } = require("@clack/prompts");
+const { intro, log, outro } = require("@clack/prompts");
 const { theme } = require("./theme");
 const { CONFIG_FILES } = require("../config-files-data");
-const { globalOptions } = require("../utils/global-options");
 
 function showIntro() {
   intro(theme.title("@katsu996/common-utils 設定ツール"));
@@ -16,7 +15,7 @@ function showConfigFileStatus(fileStatus) {
 }
 
 function showSuccessfulFiles(files, action) {
-  const tense = globalOptions.dryRun ? "される" : "された";
+  const tense = files[0].dryRun ? "される" : "された";
   log.success(`${action}${tense}ファイル:`);
   for (const file of files) {
     const prefix = file.dryRun ? `${theme.warning("[DRY RUN]")} ` : "";
@@ -26,13 +25,15 @@ function showSuccessfulFiles(files, action) {
 }
 
 function showResults(results) {
-  const successFiles = results.filter((r) => r.success && !r.skipped);
-  for (const result of results.filter((r) => r.skipped)) {
+  const successFiles = results.filter((r) => r.success && r.action !== "keep");
+  for (const result of results.filter((r) => r.action === "keep")) {
     if (result.warning) log.warning(result.warning);
     else log.info(`既存設定を保持: ${result.file}`);
   }
-  const updatedFiles = successFiles.filter((r) => r.wasExisting);
-  const createdFiles = successFiles.filter((r) => !r.wasExisting);
+  const updatedFiles = successFiles.filter(
+    (r) => r.action === "overwrite" || r.action === "append",
+  );
+  const createdFiles = successFiles.filter((r) => r.action === "create");
   const failedFiles = results.filter((r) => !r.success);
 
   if (updatedFiles.length > 0) showSuccessfulFiles(updatedFiles, "更新");
@@ -48,19 +49,25 @@ function showResults(results) {
   }
 }
 
-function showProjectResults(projectDir, results, packageUpdateResult) {
-  log.info(
-    globalOptions.dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果",
-  );
-  console.log();
-  log.info(`Viteプロジェクト: ${theme.path(projectDir)}`);
-  console.log();
-
-  showResults(results);
-
-  if (packageUpdateResult?.success && packageUpdateResult?.scripts) {
-    showAvailableCommands(packageUpdateResult);
+/**
+ * @param {Awaited<ReturnType<typeof import('../services/project').applyProject>>} result
+ * @param {{projectDir?: string, projectName?: string, dryRun?: boolean, skipInstall?: boolean}} options
+ */
+function showProjectResults(result, options) {
+  const { results, packageUpdateResult } = result;
+  const { projectDir, projectName, dryRun, skipInstall } = options;
+  if (projectDir) {
+    log.info(dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果");
+    log.info(`Viteプロジェクト: ${theme.path(projectDir)}`);
   }
+  showResults(results);
+  if (packageUpdateResult?.error) throw new Error(`package.json: ${packageUpdateResult.error}`);
+  if (!packageUpdateResult?.success)
+    throw new Error("一部の設定処理に失敗しました。出力を確認してください");
+  showAvailableCommands(packageUpdateResult);
+  if (dryRun) log.success(theme.warning("[DRY RUN] 実際には変更は行われませんでした"));
+  else if (projectName) showCompletionMessage(projectName, skipInstall);
+  outro(theme.success("設定が完了しました!"));
 }
 
 function showAvailableCommands(packageUpdateResult) {
@@ -90,11 +97,11 @@ function showAvailableCommands(packageUpdateResult) {
   console.log();
 }
 
-function showCompletionMessage(projectName) {
+function showCompletionMessage(projectName, skipInstall) {
   console.log();
   log.success("Viteプロジェクトを作成しました");
   console.log(`  ${theme.command(`cd ${projectName}`)}`);
-  if (globalOptions.skipInstall) {
+  if (skipInstall) {
     log.info("必要な依存関係を導入してから pnpm dev を実行してください");
   } else {
     console.log(`  ${theme.command("pnpm dev")}`);

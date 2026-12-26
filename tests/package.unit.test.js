@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import { createTempDirectory } from "./temp-directory";
 import path from "node:path";
@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const packageUtils = require("../bin/cli/package");
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
+const { validateProjectName } = require("../bin/cli/services/project");
 
 function writePackageJson(directory, value) {
   fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify(value, null, 2));
@@ -19,10 +19,8 @@ describe("package utilities", () => {
     temporaryDirectory = createTempDirectory();
   });
 
-  afterEach(resetGlobalOptions);
-
-  function update(selected, isNew = false) {
-    return packageUtils.updatePackageJson(temporaryDirectory, { selected }, isNew);
+  function update(selected, isNew = false, dryRun = false) {
+    return packageUtils.updatePackageJson(temporaryDirectory, { selected, dryRun }, isNew);
   }
 
   it("プロジェクト参照には対応した TypeScript でのみビルドモードを使う", () => {
@@ -34,6 +32,9 @@ describe("package utilities", () => {
       );
     expect(scripts("5.6.3")["type-check"]).toBe("tsc -b --noEmit");
     expect(scripts("5.5.4")).not.toHaveProperty("type-check");
+    expect(scripts("~5.5.0")).not.toHaveProperty("type-check");
+    expect(scripts("workspace:*")).not.toHaveProperty("type-check");
+    expect(scripts("^5.6.0")["type-check"]).toBe("tsc -b --noEmit");
   });
 
   it("scripts のない package.json にスクリプトを追加する", () => {
@@ -58,16 +59,17 @@ describe("package utilities", () => {
   });
 
   it("プロジェクト名を検証する", () => {
-    expect(packageUtils.validateProjectName("")).toBeUndefined();
-    expect(packageUtils.validateProjectName(null)).toBeUndefined();
-    expect(packageUtils.validateProjectName("invalid@name")).toBeDefined();
-    expect(packageUtils.validateProjectName("a".repeat(256))).toBe(
+    expect(validateProjectName("")).toBeUndefined();
+    expect(validateProjectName(null)).toBeUndefined();
+    expect(validateProjectName("invalid@name")).toBeDefined();
+    expect(validateProjectName("-demo")).toBeDefined();
+    expect(validateProjectName("a".repeat(256))).toBe(
       "プロジェクト名は255文字以内で入力してください",
     );
-    expect(packageUtils.validateProjectName("invalid name")).toBe(
+    expect(validateProjectName("invalid name")).toBe(
       "プロジェクト名は英数字とハイフン、アンダースコアのみ使用可能です",
     );
-    expect(packageUtils.validateProjectName("valid_name-1")).toBeUndefined();
+    expect(validateProjectName("valid_name-1")).toBeUndefined();
   });
 
   it("既存 package.json に設定スクリプトを追加し、依存関係の指定を書き換えない", () => {
@@ -132,7 +134,6 @@ describe("package utilities", () => {
     expect(updated.scripts.lint).toBe("custom lint");
     expect(updated.scripts.check).toBe("biome check .");
     expect(updated.scripts.test).toBe("vitest");
-    expect(result.skipped).toEqual({ lint: "custom lint" });
     expect(result.scripts).not.toHaveProperty("lint");
   });
 
@@ -141,10 +142,9 @@ describe("package utilities", () => {
       name: "demo-project",
       scripts: {},
     });
-    setGlobalOptions({ dryRun: true });
     const before = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
-    const result = update(["typescript"]);
+    const result = update(["typescript"], false, true);
     const after = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
     expect(after).toBe(before);
@@ -160,10 +160,9 @@ describe("package utilities", () => {
       name: "demo-project",
       scripts: { test: "custom test" },
     });
-    setGlobalOptions({ dryRun: true });
     const before = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
-    const result = update(["typescript", "vitest"], true);
+    const result = update(["typescript", "vitest"], true, true);
     const after = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
 
     expect(after).toBe(before);

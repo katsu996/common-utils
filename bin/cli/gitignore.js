@@ -1,9 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { globalOptions } = require("./utils/global-options");
 const { packageRoot } = require("./config-files-data");
 
-function updateGitignore(projectDir) {
+function updateGitignore(projectDir, { dryRun = false } = {}) {
   try {
     const file = path.join(projectDir, ".gitignore");
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -14,18 +13,18 @@ function updateGitignore(projectDir) {
     const added = template
       .split(/\r?\n/)
       .filter((line) => line && !line.startsWith("#") && !existing.has(line));
-    const result = { success: true, added, wasExisting: !!stat };
-    if (!added.length) return { ...result, skipped: true };
+    const result = { success: true, added, action: stat ? "append" : "create" };
+    if (!added.length) return { ...result, action: "keep" };
     // ディレクトリの除外は配下の否定パターンも無効にするため、競合を推測しない。
     if (/^!/m.test(content)) {
       return {
         ...result,
         added: [],
-        skipped: true,
+        action: "keep",
         warning: `否定パターンがあるため .gitignore への追記を保留しました。手動で確認してください: ${added.join(", ")}`,
       };
     }
-    if (globalOptions.dryRun) return { ...result, dryRun: true };
+    if (dryRun) return { ...result, dryRun: true };
     if (stat) {
       const separator = content && !content.endsWith("\n") ? "\n" : "";
       fs.appendFileSync(file, `${separator}${added.join("\n")}\n`);

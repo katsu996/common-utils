@@ -4,10 +4,9 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createInitCommand } = require("../bin/cli/commands/init");
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 
 describe("initCommand", () => {
-  let prompts, project, display, processRef, handleErrorFn, outroFn, init;
+  let prompts, project, init, output;
   beforeEach(() => {
     prompts = {
       getProjectNameInput: vi.fn().mockResolvedValue("sample-app"),
@@ -19,13 +18,10 @@ describe("initCommand", () => {
         .fn()
         .mockResolvedValue({ results: [], packageUpdateResult: { success: true } }),
     };
-    display = { showIntro: vi.fn(), showProjectResults: vi.fn(), showCompletionMessage: vi.fn() };
-    processRef = { cwd: () => "/workspace" };
-    handleErrorFn = vi.fn();
-    outroFn = vi.fn();
-    init = createInitCommand({ prompts, project, display, processRef, handleErrorFn, outroFn });
+    output = vi.spyOn(console, "log").mockImplementation(() => {});
+    init = createInitCommand({ prompts, project, processRef: { cwd: () => "/workspace" } });
   });
-  afterEach(resetGlobalOptions);
+  afterEach(() => vi.restoreAllMocks());
 
   it.each(["getProjectNameInput", "getConfigFileSelection"])(
     "%s をキャンセルした場合は作成しない",
@@ -39,49 +35,33 @@ describe("initCommand", () => {
     },
   );
 
-  it.each([true, false])(
-    "テンプレートの情報を渡して初期化し、通常実行だけ開始方法を表示する: dryRun=%s",
-    async (dryRun) => {
-      setGlobalOptions({ dryRun });
-      expect(await init()).toBe(true);
-      expect(project.applyProject).toHaveBeenCalledWith(
-        path.join("/workspace", "sample-app"),
-        ["typescript"],
-        { name: "demo" },
-      );
-      expect(display.showProjectResults).toHaveBeenCalledOnce();
-      expect(display.showCompletionMessage).toHaveBeenCalledTimes(dryRun ? 0 : 1);
-      expect(outroFn).toHaveBeenCalledWith(expect.stringContaining("設定が完了しました!"));
-    },
-  );
+  it.each([true, false])("通常実行だけ開始方法を表示する: dryRun=%s", async (dryRun) => {
+    await init({ dryRun });
+    expect(project.applyProject).toHaveBeenCalledWith(
+      path.join("/workspace", "sample-app"),
+      ["typescript"],
+      { name: "demo" },
+      { dryRun, isNew: true },
+    );
+    expect(output.mock.calls.flat().join("\n").includes("cd sample-app")).toBe(!dryRun);
+  });
 
-  it("設定失敗を表示して終了コードを設定する", async () => {
+  it("設定ID指定時は設定の選択画面を省く", async () => {
+    await init({ config: ["vite"] });
+    expect(prompts.getConfigFileSelection).not.toHaveBeenCalled();
+    expect(project.applyProject.mock.calls[0][1]).toEqual(["vite"]);
+  });
+
+  it("設定失敗時は開始方法を表示しない", async () => {
     project.applyProject.mockResolvedValue({
       results: [{ success: false, file: ".gitignore", error: "write failed" }],
     });
-    expect(await init()).toBe(false);
-    expect(processRef.exitCode).toBe(1);
-    expect(display.showProjectResults).toHaveBeenCalledOnce();
-    expect(display.showCompletionMessage).not.toHaveBeenCalled();
-    expect(outroFn).toHaveBeenCalledWith(expect.stringContaining("一部の設定処理に失敗"));
+    await expect(init()).rejects.toThrow("一部の設定処理に失敗");
+    expect(output.mock.calls.flat().join("\n")).not.toContain("cd sample-app");
   });
 
-  it("package.json の失敗をエラーとして扱う", async () => {
-    project.applyProject.mockResolvedValue({
-      results: [],
-      packageUpdateResult: { success: false, error: "write failed" },
-    });
-    await init();
-    expect(handleErrorFn).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "package.json: write failed" }),
-    );
-    expect(display.showCompletionMessage).not.toHaveBeenCalled();
-  });
-
-  it("初期化中の例外を handleError に委譲する", async () => {
-    const error = new Error("create failed");
-    project.createViteProject.mockRejectedValue(error);
-    await init();
-    expect(handleErrorFn).toHaveBeenCalledWith(error);
+  it("初期化中の例外をCLIに伝える", async () => {
+    project.createViteProject.mockRejectedValue(new Error("create failed"));
+    await expect(init()).rejects.toThrow("create failed");
   });
 });
