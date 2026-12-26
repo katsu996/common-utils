@@ -5,7 +5,14 @@ import { relative, resolve } from "node:path";
 const rootDirectory = process.cwd();
 const summaryRelativePath = "coverage/coverage-summary.json";
 const metricNames = ["statements", "branches", "functions", "lines"];
-const skippedDirectories = new Set([".git", "build", "coverage", "dist", "node_modules"]);
+const skippedDirectories = new Set([
+  ".git",
+  "build",
+  "coverage",
+  "dist",
+  "node_modules",
+  "sandbox",
+]);
 
 async function findPackages(directory) {
   const packages = [];
