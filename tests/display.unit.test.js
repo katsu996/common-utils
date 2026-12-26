@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { setGlobalOptions } = require("../bin/cli/utils/global-options");
+const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 const display = require("../bin/cli/ui/display");
 const { log } = require("@clack/prompts");
 
@@ -10,16 +10,16 @@ describe("display", () => {
   let logSpy;
 
   beforeEach(() => {
-    setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
     logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
   afterEach(() => {
-    setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
+    resetGlobalOptions();
     vi.restoreAllMocks();
   });
 
   it("設定ファイルの存在状態を表示する", () => {
+    display.showIntro();
     display.showConfigFileStatus([
       { id: "typescript", destination: "tsconfig.json", exists: true },
       { id: "vite", destination: "vite.config.ts", exists: false },

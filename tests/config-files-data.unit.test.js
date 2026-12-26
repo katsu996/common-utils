@@ -26,7 +26,7 @@ describe("config file definitions", () => {
   });
 
   it("通常の設定ファイルは実在するテンプレートを参照する", () => {
-    const standardFiles = CONFIG_FILES.filter((file) => !file.isSpecial);
+    const standardFiles = CONFIG_FILES.filter((file) => file.id !== "gitignore");
 
     for (const file of standardFiles) {
       expect(file.source).toEqual(expect.any(String));
@@ -36,8 +36,15 @@ describe("config file definitions", () => {
 
     expect(CONFIG_FILES.find((file) => file.id === "gitignore")).toMatchObject({
       source: null,
-      isSpecial: true,
     });
+  });
+
+  it("すべての導入対象には固定バージョンがある", () => {
+    const { dependencies, devDependencies } = require("../package.json");
+    const versions = { ...dependencies, ...devDependencies };
+    for (const dep of CONFIG_FILES.flatMap((file) => file.dependencies)) {
+      expect(versions[dep]).toMatch(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
+    }
   });
 
   it("設定別の依存関係とスクリプトを正しく定義する", () => {

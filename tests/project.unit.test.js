@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,193 +7,165 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createProjectService } = require("../bin/cli/services/project");
-
-function createChild() {
-  const child = new EventEmitter();
-  child.on = vi.fn(child.on.bind(child));
-  return child;
-}
-
-function createDependencies(overrides = {}) {
-  return {
-    spawnFn: vi.fn(),
-    logRef: { info: vi.fn(), success: vi.fn() },
-    themeModule: { warning: vi.fn((message) => message) },
-    globalOptionsRef: { dryRun: false, skipInstall: false },
-    configFiles: [{ id: "typescript", filename: "tsconfig.json" }],
-    applyConfigFileFn: vi.fn().mockReturnValue({ success: true, file: "tsconfig.json" }),
-    processRef: { platform: "linux", cwd: () => "/workspace" },
-    ...overrides,
-  };
-}
+const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 
 describe("project service", () => {
-  let dependencies;
-
+  let dir, child, spawnFn, logRef, processRef, service;
+  const file = (name) => path.join(dir, name);
+  const read = (name) => fs.readFileSync(file(name), "utf8");
   beforeEach(() => {
-    dependencies = createDependencies();
+    dir = createTempDirectory();
+    child = new EventEmitter();
+    spawnFn = vi.fn(() => child);
+    logRef = { info: vi.fn(), success: vi.fn(), warning: vi.fn() };
+    processRef = { platform: "linux", cwd: () => dir };
+    service = createProjectService({ spawnFn, logRef, processRef });
   });
+  afterEach(resetGlobalOptions);
 
-  it("Vite プロジェクトを作成し、成功時に完了を通知する", async () => {
-    const child = createChild();
-    dependencies.spawnFn.mockReturnValue(child);
-    const service = createProjectService(dependencies);
-
-    const dir = createTempDirectory();
-    dependencies.processRef.cwd = () => dir;
+  it("Vite プロジェクトを作成し、生成済みのマニフェストを返す", async () => {
     const creating = service.createViteProject("sample-app");
-    fs.mkdirSync(path.join(dir, "sample-app"));
-    fs.writeFileSync(path.join(dir, "sample-app/package.json"), "{}");
+    fs.mkdirSync(file("sample-app"));
+    fs.writeFileSync(file("sample-app/package.json"), '{"name":"sample-app"}');
     child.emit("close", 0);
-    await creating;
-
-    expect(dependencies.spawnFn).toHaveBeenCalledWith(
+    expect(await creating).toEqual({ name: "sample-app" });
+    expect(spawnFn).toHaveBeenCalledWith(
       "pnpm",
       ["create", "vite", "sample-app", "--no-immediate"],
-      {
-        cwd: dir,
-        stdio: "inherit",
-        shell: false,
-      },
+      { cwd: dir, stdio: "inherit", shell: false },
     );
-    expect(dependencies.logRef.success).toHaveBeenCalledWith(
-      "Viteプロジェクト「sample-app」を作成しました",
-    );
+    expect(logRef.success).toHaveBeenCalledOnce();
   });
 
   it("既存ディレクトリを拒否し、終了コード0でも未作成なら失敗する", async () => {
-    const dir = createTempDirectory();
-    dependencies.processRef.cwd = () => dir;
-    const service = createProjectService(dependencies);
-    fs.mkdirSync(path.join(dir, "demo"));
-    fs.writeFileSync(path.join(dir, "demo/package.json"), "original");
+    fs.mkdirSync(file("demo"));
+    fs.writeFileSync(file("demo/package.json"), "original");
     await expect(service.createViteProject("demo")).rejects.toThrow("空のディレクトリ");
-    expect(dependencies.spawnFn).not.toHaveBeenCalled();
-    const child = createChild();
-    dependencies.spawnFn.mockReturnValue(child);
+    expect(spawnFn).not.toHaveBeenCalled();
     const creating = service.createViteProject("cancelled");
     child.emit("close", 0);
     await expect(creating).rejects.toThrow("package.json");
-    expect(dependencies.logRef.success).not.toHaveBeenCalled();
+    expect(logRef.success).not.toHaveBeenCalled();
   });
 
   it("外部コマンドが失敗した場合は終了コードを含むエラーを返す", async () => {
-    const child = createChild();
-    dependencies.spawnFn.mockReturnValue(child);
-    const service = createProjectService(dependencies);
-
-    const creating = service.createViteProject("sample-app");
+    const creating = service.createViteProject("demo");
     child.emit("close", 1);
-
     await expect(creating).rejects.toThrow("pnpm の実行に失敗しました (exit code: 1)");
   });
 
-  it("dry-run 時は Vite プロジェクトを作成しない", async () => {
-    dependencies.globalOptionsRef.dryRun = true;
-    const service = createProjectService(dependencies);
+  it("子プロセスの error イベントを呼び出し元へ再送出する", async () => {
+    const creating = service.createViteProject("demo");
+    const error = new Error("spawn failed");
+    child.emit("error", error);
+    await expect(creating).rejects.toBe(error);
+  });
 
-    await service.createViteProject("sample-app");
-
-    expect(dependencies.spawnFn).not.toHaveBeenCalled();
-    expect(dependencies.logRef.info).toHaveBeenCalledWith(
-      "[DRY RUN] pnpm create vite sample-app --no-immediate",
+  it("dry-run では作成・インストールせずコマンドを表示する", async () => {
+    setGlobalOptions({ dryRun: true });
+    await service.createViteProject("demo");
+    await service.installDependencies(dir, ["typescript", "vitest"]);
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(logRef.info).toHaveBeenCalledWith(
+      expect.stringContaining("[DRY RUN] pnpm create vite demo --no-immediate"),
+    );
+    expect(logRef.info).toHaveBeenCalledWith(
+      expect.stringContaining("[DRY RUN] pnpm add -D --save-exact typescript vitest"),
     );
   });
 
-  it("依存関係を導入し、成功時に完了を通知する", async () => {
-    const child = createChild();
-    dependencies.spawnFn.mockReturnValue(child);
-    const service = createProjectService(dependencies);
-
-    const installing = service.installDependencies("/workspace/app", ["typescript", "vitest"]);
+  it.each(["linux", "win32"])("%s で不足分を固定バージョンでインストールする", async (platform) => {
+    processRef.platform = platform;
+    const installing = service.installDependencies(dir, ["typescript", "vitest"]);
     child.emit("close", 0);
     await installing;
-
-    expect(dependencies.spawnFn).toHaveBeenCalledWith(
+    expect(spawnFn).toHaveBeenCalledWith(
       "pnpm",
       ["add", "-D", "--save-exact", "typescript", "vitest"],
-      { cwd: "/workspace/app", stdio: "inherit", shell: false },
+      { cwd: dir, stdio: "inherit", shell: platform === "win32" },
     );
-    expect(dependencies.logRef.success).toHaveBeenCalledWith(
-      "依存関係のインストールが完了しました",
-    );
+    expect(logRef.success).toHaveBeenCalledOnce();
   });
 
-  it("追加分がなければ生成済みの依存関係をインストールする", async () => {
-    const child = createChild();
-    dependencies.spawnFn.mockReturnValue(child);
-    const installing = createProjectService(dependencies).installDependencies("/workspace/app", []);
+  it("init では --overwrite でもテンプレートを維持し、追加依存がなくても install する", async () => {
+    setGlobalOptions({ overwrite: true });
+    fs.writeFileSync(file("package.json"), "{}");
+    fs.writeFileSync(file("vite.config.ts"), "original");
+    const applying = service.applyProject(dir, ["vite"], { devDependencies: { vite: "^8" } });
     child.emit("close", 0);
-    await installing;
-    expect(dependencies.spawnFn).toHaveBeenCalledWith(
+    const { results } = await applying;
+    expect(results[0]).toMatchObject({ skipped: true });
+    expect(read("vite.config.ts")).toBe("original");
+    expect(JSON.parse(read("package.json")).type).toBe("module");
+    expect(spawnFn).toHaveBeenCalledWith(
       "pnpm",
       ["install"],
-      expect.objectContaining({ cwd: "/workspace/app" }),
+      expect.objectContaining({ cwd: dir }),
     );
   });
 
-  it("skip-install 時は外部コマンドを起動しない", async () => {
-    const service = createProjectService(dependencies);
-    dependencies.globalOptionsRef.skipInstall = true;
-    await service.installDependencies("/workspace/app", []);
-    await service.installDependencies("/workspace/app", ["typescript"]);
+  it("update は不足依存がなければ起動せず、既存設定にもスクリプトを補う", async () => {
+    const pkg = { devDependencies: { typescript: "5.6.3", "@types/node": "22" } };
+    fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    const result = await service.applyProject(dir, ["typescript"], pkg, new Set(["typescript"]));
+    expect(result.results[0]).toMatchObject({ wasExisting: true, skipped: true });
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc -b --noEmit");
+  });
 
-    expect(dependencies.spawnFn).not.toHaveBeenCalled();
-    expect(dependencies.logRef.info).toHaveBeenCalledWith(
-      "依存関係のインストールをスキップしました",
+  it("gitignore を Biome より先に適用し、選択順に作成と更新を報告する", async () => {
+    setGlobalOptions({ overwrite: true, skipInstall: true });
+    fs.writeFileSync(file("package.json"), "{}");
+    fs.writeFileSync(file("vite.config.ts"), "original");
+    const { results } = await service.applyProject(
+      dir,
+      ["biome", "vite", "gitignore"],
+      {},
+      new Set(["vite"]),
     );
+    expect(results.map(({ file, wasExisting }) => [file, wasExisting])).toEqual([
+      ["biome.jsonc", false],
+      ["vite.config.ts", true],
+      [".gitignore", false],
+    ]);
+    expect(read("biome.jsonc")).toContain('"useIgnoreFile": true');
+    expect(read("vite.config.ts")).not.toBe("original");
+    expect(spawnFn).not.toHaveBeenCalled();
   });
 
-  it("更新前の状態に基づいて選択順に作成と更新を区別する", () => {
-    dependencies.configFiles.push({ id: "vite", filename: "vite.config.ts" });
-    dependencies.applyConfigFileFn.mockImplementation(({ filename }) => ({
-      success: true,
-      file: filename,
-    }));
-    const results = createProjectService(dependencies).applyConfigFiles(
-      "/workspace/app",
-      ["vite", "typescript"],
-      new Set(["typescript"]),
-    );
-    expect(results).toEqual([
-      { success: true, file: "vite.config.ts", wasExisting: false },
-      { success: true, file: "tsconfig.json", wasExisting: true },
-    ]);
+  it("依存の導入失敗時は既存設定を除いた適用済みファイルを伝える", async () => {
+    fs.writeFileSync(file("vite.config.ts"), "original");
+    const applying = service.applyProject(dir, ["vite", "typescript"], {}, new Set(["vite"]));
+    child.emit("close", 1);
+    await expect(applying).rejects.toThrow("pnpm");
+    expect(logRef.warning).toHaveBeenCalledWith("適用済みの設定ファイル: tsconfig.json");
   });
 
-  it("上書きは update で選択した既存設定に限り、全ファイルに置換予定を渡す", () => {
-    dependencies.globalOptionsRef.overwrite = true;
-    dependencies.configFiles.push({ id: "vite", filename: "vite.config.ts" });
-    const service = createProjectService(dependencies);
-    const selected = ["typescript", "vite"];
-    service.applyConfigFiles("/workspace/app", selected, new Set(["vite", "biome"]));
-    const plan = { selected, replacing: ["vite"] };
-    expect(dependencies.applyConfigFileFn.mock.calls.map((args) => args.slice(2))).toEqual([
-      [false, plan],
-      [true, plan],
-    ]);
-    service.applyConfigFiles("/workspace/app", ["vite"]);
-    expect(dependencies.applyConfigFileFn.mock.lastCall.slice(2)).toEqual([
-      false,
-      { selected: ["vite"], replacing: [] },
-    ]);
+  it("gitignore 単独の更新では依存の導入や package.json の書き換えをしない", async () => {
+    fs.writeFileSync(file("package.json"), "{}");
+    const { packageUpdateResult } = await service.applyProject(dir, ["gitignore"], {}, new Set());
+    expect(packageUpdateResult.success).toBe(true);
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(read("package.json")).toBe("{}");
   });
 
-  it("gitignore と未知の設定 ID を除外して既知の設定のみ適用する", () => {
-    const service = createProjectService(dependencies);
-
-    const results = service.applyConfigFiles("/workspace/app", [
-      "typescript",
-      "gitignore",
-      "not-found",
-    ]);
-
-    expect(dependencies.applyConfigFileFn).toHaveBeenCalledWith(
-      { id: "typescript", filename: "tsconfig.json" },
-      "/workspace/app",
-      false,
-      { selected: ["typescript", "not-found"], replacing: [] },
-    );
-    expect(results).toEqual([{ success: true, file: "tsconfig.json" }]);
-  });
+  it.each([".gitignore", "tsconfig.json"])(
+    "%s の失敗と成功した結果を保持し、導入とマニフェスト変更を止める",
+    async (name) => {
+      fs.mkdirSync(file(name));
+      fs.writeFileSync(file("package.json"), "{}");
+      const { results, packageUpdateResult } = await service.applyProject(
+        dir,
+        ["typescript", "gitignore"],
+        {},
+        new Set(),
+      );
+      expect(results).toContainEqual(expect.objectContaining({ file: name, success: false }));
+      expect(results).toContainEqual(expect.objectContaining({ success: true }));
+      expect(packageUpdateResult).toBeUndefined();
+      expect(spawnFn).not.toHaveBeenCalled();
+      expect(read("package.json")).toBe("{}");
+    },
+  );
 });

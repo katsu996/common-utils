@@ -1,7 +1,8 @@
 const { text, select, multiselect, isCancel, cancel } = require("@clack/prompts");
 const { theme } = require("./theme");
 const { globalOptions } = require("../utils/global-options");
-const { CONFIG_FILES, validateConfigIds } = require("../config-files");
+const { CONFIG_FILES } = require("../config-files-data");
+const { validateConfigIds } = require("../config-files");
 const { validateProjectName } = require("../package");
 
 function createPrompts(dependencies = {}) {
@@ -86,7 +87,6 @@ function createPrompts(dependencies = {}) {
   return {
     getProjectNameInput,
     getConfigFileSelection,
-    getExistingProjectConfigSelection: getConfigFileSelection,
   };
 }
 

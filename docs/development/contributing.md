@@ -53,12 +53,13 @@ common-utils/
 │   ├── config.js         # エントリポイント
 │   ├── config.cmd        # Windows 用バッチファイル
 │   └── cli/              # CLI モジュール
-│       ├── commands/     # コマンドハンドラ (init / update / list)
+│       ├── commands/     # コマンドハンドラ (init / update)
 │       ├── services/     # ビジネスロジック (project.js)
 │       ├── ui/           # UI 表示 (theme / prompts / display)
 │       ├── utils/        # 横断的ユーティリティ (errors / global-options)
 │       ├── config-files-data.js  # 設定ファイル定義
 │       ├── config-files.js       # 設定ファイル操作
+│       ├── dependencies.js       # 依存関係の収集とバージョン解決
 │       ├── gitignore.js          # .gitignore の作成・追記
 │       └── package.js    # package.json 操作
 ├── tests/                # テストファイル

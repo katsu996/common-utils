@@ -26,14 +26,9 @@ jobs:
         run: |
           echo "🔍 Checking changed files..."
 
-          # PRのベースブランチとの差分を取得
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-            git diff --name-only $BASE_SHA..$HEAD_SHA > changed_files.txt
-          else
-            git diff --name-only HEAD^ HEAD > changed_files.txt
-          fi
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > changed_files.txt
 
           echo "Changed files:"
           cat changed_files.txt
@@ -61,13 +56,8 @@ jobs:
         run: |
           echo "🔍 Validating package.json changes..."
 
-          # バージョンの変更をチェック
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            OLD_VERSION=$(git show $BASE_SHA:package.json | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-          else
-            OLD_VERSION=$(git show HEAD^:package.json | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-          fi
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          OLD_VERSION=$(git show "$BASE_SHA:package.json" | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
 
           NEW_VERSION=$(node -pe "require('./package.json').version")
 

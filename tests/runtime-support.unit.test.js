@@ -3,9 +3,11 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createErrorHandlers } = require("../bin/cli/utils/errors");
-const { createListCommand } = require("../bin/cli/commands/list");
-const { theme } = require("../bin/cli/ui/theme");
-const { globalOptions, setGlobalOptions } = require("../bin/cli/utils/global-options");
+const {
+  globalOptions,
+  setGlobalOptions,
+  resetGlobalOptions,
+} = require("../bin/cli/utils/global-options");
 
 describe("error handlers", () => {
   let handlers;
@@ -63,22 +65,8 @@ describe("error handlers", () => {
   });
 });
 
-describe("list command and common state", () => {
-  beforeEach(() => {
-    setGlobalOptions({
-      config: null,
-      dryRun: false,
-      skipInstall: false,
-    });
-  });
-
-  it("一覧コマンドが設定一覧表示を一度だけ呼び出す", () => {
-    const showConfigListFn = vi.fn();
-
-    createListCommand({ showConfigListFn })();
-
-    expect(showConfigListFn).toHaveBeenCalledOnce();
-  });
+describe("global options", () => {
+  beforeEach(resetGlobalOptions);
 
   it("グローバルオプションの部分更新で未指定の値を維持する", () => {
     setGlobalOptions({
@@ -97,29 +85,14 @@ describe("list command and common state", () => {
     });
   });
 
-  it("テーマ関数と記号を利用可能にする", () => {
-    for (const formatter of [
-      theme.brand,
-      theme.heading,
-      theme.success,
-      theme.error,
-      theme.warning,
-      theme.info,
-      theme.muted,
-      theme.dim,
-      theme.highlight,
-      theme.path,
-      theme.command,
-      theme.label,
-      theme.title,
-    ]) {
-      expect(formatter("text")).toContain("text");
-    }
-    expect(theme.symbol).toMatchObject({
-      success: expect.any(String),
-      error: expect.any(String),
-      warning: expect.any(String),
-      info: expect.any(String),
+  it("上書きフラグを含めて既定値に戻す", () => {
+    setGlobalOptions({ config: ["vite"], overwrite: true, dryRun: true, skipInstall: true });
+    resetGlobalOptions();
+    expect(globalOptions).toEqual({
+      config: null,
+      overwrite: false,
+      dryRun: false,
+      skipInstall: false,
     });
   });
 });

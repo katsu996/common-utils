@@ -29,17 +29,23 @@ function expectFailure(cwd, pattern, ...args) {
   );
 }
 
-try {
+function packPackage() {
   run(process.cwd(), "pnpm", "pack", "--pack-destination", root);
-  const tarball = join(
+  return join(
     root,
     readdirSync(root).find((name) => name.endsWith(".tgz")),
   );
+}
+
+const name = "@katsu996/common-utils";
+const cli = join(app, "node_modules", name, "bin/config.js");
+const apply = (cwd, ids) => run(cwd, process.execPath, cli, "update", "-c", ids);
+
+function testPackageExports(tarball) {
   mkdirSync(join(app, "src"), { recursive: true });
   writeFileSync(join(app, "package.json"), '{"name":"consumer","type":"module"}');
   run(app, "pnpm", "add", "-D", tarball);
   const require = createRequire(join(app, "package.json"));
-  const name = "@katsu996/common-utils";
   const pkg = require(`${name}/package.json`);
   for (const key of Object.keys(pkg.exports)) require.resolve(name + key.slice(1));
   assert.equal(require(name).add(2, 3), 5);
@@ -55,8 +61,9 @@ try {
       file.endsWith(".d.ts.map"),
     ),
   );
-  const cli = join(app, "node_modules", name, "bin/config.js");
-  const apply = (cwd, ids) => run(cwd, process.execPath, cli, "update", "-c", ids);
+}
+
+function testGeneratedConfigs() {
   writeFileSync(
     join(app, "src/value.ts"),
     `import { add } from "${name}/math";\nexport const value = add(1, 2);\n`,
@@ -69,7 +76,8 @@ try {
     join(app, "src/value.test.ts"),
     'import { expect, test } from "vitest";\nimport { value } from "@/value";\ntest("add", () => expect(value).toBe(3));\n',
   );
-  apply(app, "typescript,vite,vitest,biome");
+  apply(app, "vite,vitest,biome");
+  apply(app, "typescript");
   run(app, "pnpm", "type-check");
   run(app, "pnpm", "exec", "biome", "lint", "src");
   writeFileSync(
@@ -91,6 +99,9 @@ try {
   writeFileSync(join(app, "src/debug.ts"), "debugger;\n");
   expectFailure(app, /no-debugger/, "exec", "oxlint");
   rmSync(join(app, "src/debug.ts"));
+}
+
+function testCleanCheckout() {
   run(app, "git", "init", "-q");
   apply(app, "gitignore");
   writeFileSync(
@@ -128,7 +139,9 @@ try {
       ([file, data]) => file.endsWith("example.tsx") && data.lines.covered > 0,
     ),
   );
+}
 
+function testSharedConfigs() {
   writeFileSync(
     join(app, "tsconfig.json"),
     JSON.stringify({
@@ -146,7 +159,9 @@ try {
   run(app, "pnpm", "type-check");
   run(app, "pnpm", "exec", "vite", "build");
   run(app, "pnpm", "exec", "vitest", "run");
+}
 
+function testReactTemplate() {
   run(
     root,
     "pnpm",
@@ -172,7 +187,9 @@ try {
   run(react, "pnpm", "exec", "vitest", "run");
   writeFileSync(join(react, "src/broken.ts"), 'export const mustFail: number = "broken";');
   expectFailure(react, /TS2322/, "type-check");
+}
 
+function testLegacyVitest() {
   const legacy = join(root, "legacy");
   mkdirSync(join(legacy, "src"), { recursive: true });
   writeFileSync(join(legacy, "package.json"), '{"name":"legacy","type":"module"}');
@@ -203,6 +220,15 @@ try {
   writeFileSync(join(legacy, ".gitignore"), "dist/*\n!dist/manifest.json\n");
   apply(legacy, "gitignore");
   run(legacy, "git", "add", "dist/manifest.json");
+}
+
+try {
+  testPackageExports(packPackage());
+  testGeneratedConfigs();
+  testCleanCheckout();
+  testSharedConfigs();
+  testReactTemplate();
+  testLegacyVitest();
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

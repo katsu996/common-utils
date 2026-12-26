@@ -1,31 +1,9 @@
-#!/usr/bin/env node
-
 const fs = require("node:fs");
 const path = require("node:path");
 const pc = require("picocolors");
-
+const { parse } = require("jsonc-parser");
 const { globalOptions } = require("./utils/global-options");
-const { CONFIG_FILES, packageRoot } = require("./config-files-data");
-const { updateGitignore } = require("./gitignore");
-
-function getLibraryVersions() {
-  try {
-    const packageJsonPath = path.join(packageRoot, "package.json");
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
-
-    return {
-      "@katsu996/common-utils": packageJson.version,
-      ...packageJson.dependencies,
-      ...packageJson.devDependencies,
-    };
-  } catch (error) {
-    console.warn(`警告: ライブラリバージョンの取得に失敗しました: ${error.message}`);
-    console.warn("代替処理: 基本バージョンを使用します。");
-    return {
-      "@katsu996/common-utils": "latest",
-    };
-  }
-}
+const { CONFIG_FILES } = require("./config-files-data");
 
 function validateConfigIds(configIds) {
   const validIds = CONFIG_FILES.map((f) => f.id);
@@ -47,42 +25,69 @@ function existingDestination(file, projectDir) {
   );
 }
 
-function customConfig(id, projectDir, replacing) {
-  const file = CONFIG_FILES.find((entry) => entry.id === id);
-  const name = existingDestination(file, projectDir);
-  // 選択順や dry-run によらず、同名設定の置換後を基準にする。
-  if (!name || (name === file.destination && replacing.includes(id))) return;
-  const config = path.join(projectDir, name);
-  if (
-    !fs.lstatSync(config).isFile() ||
-    fs.readFileSync(config, "utf8") !== fs.readFileSync(file.source, "utf8")
-  )
-    return name;
-}
-
-function checkConfigFileStatus() {
+function checkConfigFileStatus(projectDir = process.cwd()) {
   return CONFIG_FILES.map((file) => {
-    const existing = existingDestination(file, process.cwd());
+    const existing = existingDestination(file, projectDir);
     return { ...file, destination: existing || file.destination, exists: !!existing };
   });
 }
 
-function applyConfigFile(
-  file,
-  projectDir = process.cwd(),
-  overwrite = false,
-  { selected = [], replacing = [] } = {},
-) {
+// 選択順や dry-run によらず、保持する設定と生成予定の設定を区別する。
+function planConfigFiles(projectDir, selected, existingIds) {
+  const replacing =
+    globalOptions.overwrite && existingIds
+      ? selected.filter((id) => existingIds.has(id) && id !== "gitignore")
+      : [];
+  const plan = { selected, replacing };
+  if (!selected.includes("typescript") && !selected.includes("vitest")) return plan;
+
+  function retained(id) {
+    const file = CONFIG_FILES.find((entry) => entry.id === id);
+    const name = existingDestination(file, projectDir);
+    if (!name || (name === file.destination && replacing.includes(id))) return;
+    const config = path.join(projectDir, name);
+    if (!fs.lstatSync(config).isFile()) return { name };
+    return { name, content: fs.readFileSync(config, "utf8"), source: file.source };
+  }
+
+  function isTemplate(config) {
+    return (
+      config.content !== undefined &&
+      config.content.replaceAll("\r\n", "\n") ===
+        fs.readFileSync(config.source, "utf8").replaceAll("\r\n", "\n")
+    );
+  }
+
+  const vitest = retained("vitest");
+  if (vitest) plan.vitestGlobals = isTemplate(vitest);
+  else if (replacing.includes("vitest")) plan.vitestGlobals = true;
+  else if (selected.includes("vitest")) {
+    const vite = retained("vite");
+    if (vite && !isTemplate(vite)) plan.keepVite = vite.name;
+    else plan.vitestGlobals = true;
+  }
+
+  if (!selected.includes("typescript") && !plan.vitestGlobals) return plan;
+  const ts = retained("typescript");
+  if (ts?.content !== undefined) {
+    const errors = [];
+    const config = parse(ts.content.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
+    if (errors.length && selected.includes("typescript"))
+      throw new Error(`${ts.name} の JSONC を解析できません`);
+    plan.hasReferences = Array.isArray(config?.references) && config.references.length > 0;
+    const types = config?.compilerOptions?.types;
+    if (plan.vitestGlobals && !(Array.isArray(types) && types.includes("vitest/globals"))) {
+      plan.warning =
+        "既存の tsconfig.json を保持します。Vitest のグローバル API を使う場合は対象の compilerOptions.types に vitest/globals を追加してください";
+    }
+  }
+  return plan;
+}
+
+function applyConfigFile(file, projectDir = process.cwd(), plan = {}) {
   const { source, destination, contentModifier } = file;
   const fullDestination = path.join(projectDir, destination);
-
-  if (!source) {
-    return {
-      success: false,
-      file: destination,
-      error: "source path is not defined",
-    };
-  }
+  if (!source) return { success: false, file: destination, error: "source path is not defined" };
 
   try {
     const existing = existingDestination(file, projectDir);
@@ -90,47 +95,29 @@ function applyConfigFile(
       if (!fs.lstatSync(path.join(projectDir, existing)).isFile()) {
         throw new Error(`${existing} が通常ファイルではありません`);
       }
-      if (!overwrite || existing !== destination) {
+      if (!plan.replacing?.includes(file.id) || existing !== destination) {
         return { success: true, file: existing, skipped: true };
       }
     }
-    // 独立した Vitest 設定は Vite のプラグインや test 設定を隠してしまう。
-    if (file.id === "vitest" && !existing) {
-      const name = customConfig("vite", projectDir, replacing);
-      if (name) {
-        return {
-          success: true,
-          skipped: true,
-          file: destination,
-          warning: `${name} を引き続き Vitest で使うため ${destination} は生成しません。必要な test 設定は ${name} に追加してください`,
-        };
-      }
+    if (file.id === "vitest" && plan.keepVite) {
+      return {
+        success: true,
+        skipped: true,
+        file: destination,
+        warning: `${plan.keepVite} を引き続き Vitest で使うため ${destination} は生成しません。必要な test 設定は ${plan.keepVite} に追加してください`,
+      };
     }
     let content = fs.readFileSync(source, "utf8");
-    if (contentModifier) {
-      const vitestGlobals =
-        file.id === "typescript" &&
-        selected.includes("vitest") &&
-        !customConfig("vitest", projectDir, replacing) &&
-        (existingDestination(
-          CONFIG_FILES.find((entry) => entry.id === "vitest"),
-          projectDir,
-        ) ||
-          !customConfig("vite", projectDir, replacing));
-      content = contentModifier(content, projectDir, vitestGlobals);
-    }
-
+    if (contentModifier) content = contentModifier(content, projectDir, plan.vitestGlobals);
     if (globalOptions.dryRun) {
-      const exists = !!existing;
       return {
         success: true,
         file: destination,
         dryRun: true,
-        wouldCreate: !exists,
-        wouldUpdate: exists,
+        wouldCreate: !existing,
+        wouldUpdate: !!existing,
       };
     }
-
     fs.writeFileSync(fullDestination, content, { flag: existing ? "w" : "wx" });
     return { success: true, file: destination };
   } catch (error) {
@@ -138,103 +125,4 @@ function applyConfigFile(
   }
 }
 
-function resolvedVersion(projectDir, name, spec) {
-  const exact = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/;
-  if (spec === undefined) return;
-  if (exact.test(spec)) return spec;
-  const manifest = path.join(projectDir, "node_modules", name, "package.json");
-  if (!fs.existsSync(manifest)) return;
-  const { version } = JSON.parse(fs.readFileSync(manifest, "utf8"));
-  if (typeof version === "string" && exact.test(version)) return version;
-}
-
-function collectDependencies(
-  selectedConfigs,
-  pkg = {},
-  versions = getLibraryVersions(),
-  projectDir = process.cwd(),
-) {
-  const declared = {
-    ...pkg.dependencies,
-    ...pkg.devDependencies,
-    ...pkg.optionalDependencies,
-    ...pkg.peerDependencies,
-  };
-  const dependencies = new Set();
-  if (selectedConfigs.includes("vitest") && !globalOptions.skipInstall) {
-    const coverage = "@vitest/coverage-v8";
-    const runner = resolvedVersion(projectDir, "vitest", declared.vitest);
-    const provider = resolvedVersion(projectDir, coverage, declared[coverage]);
-    if (Object.hasOwn(declared, "vitest") && Object.hasOwn(declared, coverage)) {
-      if (runner && provider && runner !== provider)
-        throw new Error(
-          `vitest (${runner}) と ${coverage} (${provider}) のバージョンを揃えてください`,
-        );
-    } else if (Object.hasOwn(declared, "vitest") || Object.hasOwn(declared, coverage)) {
-      const version = runner ?? provider;
-      if (!version)
-        throw new Error(
-          `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
-        );
-      versions = { ...versions, vitest: version, [coverage]: version };
-    }
-  }
-
-  for (const configId of selectedConfigs) {
-    const configFile = CONFIG_FILES.find((f) => f.id === configId);
-    if (configFile?.dependencies) {
-      for (const dep of configFile.dependencies) {
-        if (Object.hasOwn(declared, dep)) continue;
-        const version = versions[dep];
-        if (!version) {
-          throw new Error(`依存関係 "${dep}" のバージョンを解決できませんでした`);
-        }
-        dependencies.add(`${dep}@${version}`);
-      }
-    }
-  }
-
-  return Array.from(dependencies);
-}
-
-function collectScripts(selectedConfigs, projectDir = process.cwd(), pkg = {}) {
-  const scripts = {};
-  const selectedSet = new Set(selectedConfigs);
-
-  for (const configFile of CONFIG_FILES) {
-    if (selectedSet.has(configFile.id) && configFile.scripts) {
-      Object.assign(scripts, configFile.scripts);
-    }
-  }
-
-  const tsconfig = path.join(projectDir, "tsconfig.json");
-  if (
-    scripts["type-check"] &&
-    fs.existsSync(tsconfig) &&
-    /"references"\s*:\s*\[/.test(fs.readFileSync(tsconfig, "utf8"))
-  ) {
-    const spec = pkg.devDependencies?.typescript ?? pkg.dependencies?.typescript;
-    const version = resolvedVersion(projectDir, "typescript", spec);
-    if (version && /^(?:[0-4]\.|5\.[0-5]\.)/.test(version)) {
-      if (!pkg.scripts?.["type-check"])
-        console.warn(
-          "プロジェクト参照の型チェックには TypeScript 5.6 以上が必要です。type-check は追加しません",
-        );
-      delete scripts["type-check"];
-    } else {
-      scripts["type-check"] = CONFIG_FILES.find((file) => file.id === "typescript").referenceScript;
-    }
-  }
-  return scripts;
-}
-
-module.exports = {
-  CONFIG_FILES,
-  getLibraryVersions,
-  validateConfigIds,
-  checkConfigFileStatus,
-  applyConfigFile,
-  updateGitignore,
-  collectDependencies,
-  collectScripts,
-};
+module.exports = { validateConfigIds, checkConfigFileStatus, planConfigFiles, applyConfigFile };
