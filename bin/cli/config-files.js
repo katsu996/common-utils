@@ -47,6 +47,18 @@ function existingDestination(file, projectDir) {
   );
 }
 
+function customConfig(id, projectDir) {
+  const file = CONFIG_FILES.find((entry) => entry.id === id);
+  const name = existingDestination(file, projectDir);
+  if (!name) return;
+  const config = path.join(projectDir, name);
+  if (
+    !fs.lstatSync(config).isFile() ||
+    fs.readFileSync(config, "utf8") !== fs.readFileSync(file.source, "utf8")
+  )
+    return name;
+}
+
 function checkConfigFileStatus() {
   return CONFIG_FILES.map((file) => {
     const existing = existingDestination(file, process.cwd());
@@ -54,7 +66,7 @@ function checkConfigFileStatus() {
   });
 }
 
-function applyConfigFile(file, projectDir = process.cwd(), overwrite = false) {
+function applyConfigFile(file, projectDir = process.cwd(), overwrite = false, selected = []) {
   const { source, destination, contentModifier } = file;
   const fullDestination = path.join(projectDir, destination);
 
@@ -76,8 +88,27 @@ function applyConfigFile(file, projectDir = process.cwd(), overwrite = false) {
         return { success: true, file: existing, skipped: true };
       }
     }
+    // 独立した Vitest 設定は Vite のプラグインや test 設定を隠してしまう。
+    if (file.id === "vitest" && !existing) {
+      const name = customConfig("vite", projectDir);
+      if (name) {
+        return {
+          success: true,
+          skipped: true,
+          file: destination,
+          warning: `${name} を引き続き Vitest で使うため ${destination} は生成しません。必要な test 設定は ${name} に追加してください`,
+        };
+      }
+    }
     let content = fs.readFileSync(source, "utf8");
-    if (contentModifier) content = contentModifier(content, projectDir);
+    if (contentModifier) {
+      const vitestGlobals =
+        file.id === "typescript" &&
+        selected.includes("vitest") &&
+        !customConfig("vite", projectDir) &&
+        !customConfig("vitest", projectDir);
+      content = contentModifier(content, projectDir, vitestGlobals);
+    }
 
     if (globalOptions.dryRun) {
       const exists = !!existing;
@@ -97,7 +128,22 @@ function applyConfigFile(file, projectDir = process.cwd(), overwrite = false) {
   }
 }
 
-function collectDependencies(selectedConfigs, pkg = {}, versions = getLibraryVersions()) {
+function resolvedVersion(projectDir, name, spec) {
+  const exact = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/;
+  if (spec === undefined) return;
+  if (exact.test(spec)) return spec;
+  const manifest = path.join(projectDir, "node_modules", name, "package.json");
+  if (!fs.existsSync(manifest)) return;
+  const { version } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  if (typeof version === "string" && exact.test(version)) return version;
+}
+
+function collectDependencies(
+  selectedConfigs,
+  pkg = {},
+  versions = getLibraryVersions(),
+  projectDir = process.cwd(),
+) {
   const declared = {
     ...pkg.dependencies,
     ...pkg.devDependencies,
@@ -105,6 +151,24 @@ function collectDependencies(selectedConfigs, pkg = {}, versions = getLibraryVer
     ...pkg.peerDependencies,
   };
   const dependencies = new Set();
+  if (selectedConfigs.includes("vitest") && !globalOptions.skipInstall) {
+    const coverage = "@vitest/coverage-v8";
+    const runner = resolvedVersion(projectDir, "vitest", declared.vitest);
+    const provider = resolvedVersion(projectDir, coverage, declared[coverage]);
+    if (Object.hasOwn(declared, "vitest") && Object.hasOwn(declared, coverage)) {
+      if (runner && provider && runner !== provider)
+        throw new Error(
+          `vitest (${runner}) と ${coverage} (${provider}) のバージョンを揃えてください`,
+        );
+    } else if (Object.hasOwn(declared, "vitest") || Object.hasOwn(declared, coverage)) {
+      const version = runner ?? provider;
+      if (!version)
+        throw new Error(
+          `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
+        );
+      versions = { ...versions, vitest: version, [coverage]: version };
+    }
+  }
 
   for (const configId of selectedConfigs) {
     const configFile = CONFIG_FILES.find((f) => f.id === configId);
@@ -123,7 +187,7 @@ function collectDependencies(selectedConfigs, pkg = {}, versions = getLibraryVer
   return Array.from(dependencies);
 }
 
-function collectScripts(selectedConfigs) {
+function collectScripts(selectedConfigs, projectDir = process.cwd(), pkg = {}) {
   const scripts = {};
   const selectedSet = new Set(selectedConfigs);
 
@@ -133,6 +197,24 @@ function collectScripts(selectedConfigs) {
     }
   }
 
+  const tsconfig = path.join(projectDir, "tsconfig.json");
+  if (
+    scripts["type-check"] &&
+    fs.existsSync(tsconfig) &&
+    /"references"\s*:\s*\[/.test(fs.readFileSync(tsconfig, "utf8"))
+  ) {
+    const spec = pkg.devDependencies?.typescript ?? pkg.dependencies?.typescript;
+    const version = resolvedVersion(projectDir, "typescript", spec);
+    if (version && /^(?:[0-4]\.|5\.[0-5]\.)/.test(version)) {
+      if (!pkg.scripts?.["type-check"])
+        console.warn(
+          "プロジェクト参照の型チェックには TypeScript 5.6 以上が必要です。type-check は追加しません",
+        );
+      delete scripts["type-check"];
+    } else {
+      scripts["type-check"] = CONFIG_FILES.find((file) => file.id === "typescript").referenceScript;
+    }
+  }
   return scripts;
 }
 

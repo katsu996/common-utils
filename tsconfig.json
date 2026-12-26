@@ -4,6 +4,7 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "noEmit": false,
+    "declarationMap": false,
     "skipLibCheck": true
   },
   "include": ["src/**/*"],

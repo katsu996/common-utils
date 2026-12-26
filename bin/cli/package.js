@@ -22,7 +22,10 @@ function readPackageJson(projectDir) {
       "optionalDependencies",
       "peerDependencies",
     ]) {
-      if (key in pkg && !isObject(pkg[key])) {
+      if (
+        key in pkg &&
+        (!isObject(pkg[key]) || Object.values(pkg[key]).some((value) => typeof value !== "string"))
+      ) {
         throw new Error(`不正な形式です (${key})`);
       }
     }
@@ -82,7 +85,10 @@ function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
     const packageJson = isNew && globalOptions.dryRun ? {} : readPackageJson(dir);
     const before = JSON.stringify(packageJson);
 
-    const { scripts, skipped } = mergeScripts(packageJson, collectScripts(selectedConfigs));
+    const { scripts, skipped } = mergeScripts(
+      packageJson,
+      collectScripts(selectedConfigs, dir, packageJson),
+    );
     if (isNew) packageJson.type ??= "module";
     if (JSON.stringify(packageJson) === before) return { success: true, scripts, skipped };
     const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";

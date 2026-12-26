@@ -85,6 +85,7 @@ function createProjectService(dependencies = {}) {
           configFile,
           projectDir,
           !!existingIds?.has(configId) && !!globalOptionsRef.overwrite,
+          normalConfigs,
         );
         results.push(existingIds ? { ...result, wasExisting: existingIds.has(configId) } : result);
       }

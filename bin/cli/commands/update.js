@@ -57,6 +57,7 @@ function createUpdateCommand(dependencies = {}) {
 
       const existingIds = new Set(fileStatus.filter((file) => file.exists).map((file) => file.id));
       const otherConfigs = selectedConfigs.filter((id) => id !== "gitignore");
+      const missing = otherConfigs.length ? collectDependenciesFn(otherConfigs, pkg) : [];
       const ignore = selectedConfigs.includes("gitignore") && updateGitignoreFn(projectDir);
       const results = applyConfigFilesFn(projectDir, otherConfigs, existingIds);
       if (ignore)
@@ -69,7 +70,6 @@ function createUpdateCommand(dependencies = {}) {
         return;
       }
       if (otherConfigs.length) {
-        const missing = collectDependenciesFn(otherConfigs, pkg);
         if (missing.length) await installDependenciesFn(projectDir, missing);
         const result = updatePackageJsonExistingFn(otherConfigs);
         if (!result.success) throw new Error(`package.json: ${result.error}`);

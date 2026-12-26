@@ -78,6 +78,23 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
+  it.each([{ devDependencies: { typescript: null } }, { scripts: { test: false } }])(
+    "内部値が不正なら生成前に失敗: %j",
+    (pkg) => {
+      fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
+      expect(run("update", "-c", "typescript,gitignore").status).toBe(1);
+      expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+    },
+  );
+
+  it("バージョンが不明な Vitest にカバレッジを追加しない", () => {
+    fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies: { vitest: "^3" } }));
+    const result = run("update", "-c", "vitest,gitignore");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("pnpm install");
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
   it("設定を書き込めないときは完了を表示せず失敗する", () => {
     fs.mkdirSync(file("tsconfig.json"));
     const result = run("update", "-c", "typescript", "--skip-install");
@@ -114,9 +131,10 @@ describe("katsu-config CLI", () => {
     expect(stdout).toMatch(
       /更新されたファイル:[\s\S]*tsconfig\.json[\s\S]*作成されたファイル:[\s\S]*vitest\.config\.ts/,
     );
-    expect(read("tsconfig.json")).toBe(
-      fs.readFileSync(path.resolve(import.meta.dirname, "../tsconfig.base.json"), "utf8"),
-    );
+    expect(JSON.parse(read("tsconfig.json")).compilerOptions).toMatchObject({
+      strict: true,
+      types: ["node", "vitest/globals"],
+    });
     expect(fs.existsSync(file("vitest.config.ts"))).toBe(true);
     const pkg = JSON.parse(read("package.json"));
     expect(pkg.scripts.test).toBe("vitest");
@@ -126,6 +144,8 @@ describe("katsu-config CLI", () => {
 
   it.each([
     [["-c", "invalid"], "無効な設定ファイルID: invalid"],
+    [["-c", ""], "設定ファイルIDを指定してください"],
+    [["-c", ",, "], "設定ファイルIDを指定してください"],
     [["-c"], "error"],
     [["-c", "oxc,biome"], "OXCとBiomeは同時に選択できません"],
   ])("不正な指定を拒否する: %j", (args, message) => {
@@ -140,6 +160,7 @@ describe("katsu-config CLI", () => {
     const { status, stdout } = run("-c", "typescript,biome,gitignore", "--dry-run");
     expect(status).toBe(0);
     expect(stdout).toContain("[DRY RUN]");
+    expect(stdout).toMatch(/追加予定:[\s\S]*node_modules/);
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
     expect(read("package.json")).toBe(before);
   });

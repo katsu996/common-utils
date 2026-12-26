@@ -174,6 +174,7 @@ describe("project service", () => {
       { id: "typescript", filename: "tsconfig.json" },
       "/workspace/app",
       false,
+      ["typescript", "not-found"],
     );
     expect(results).toEqual([{ success: true, file: "tsconfig.json" }]);
   });

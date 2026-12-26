@@ -31,7 +31,7 @@ pnpm dlx @katsu996/common-utils update -c typescript,biome,vitest
 | ---------------------- | ------------------------------------------------------------------------------ |
 | `-V`, `--version`      | バージョン表示                                                                 |
 | `-h`, `--help`         | ヘルプ表示                                                                     |
-| `-c`, `--config <ids>` | カンマ区切りで設定 ID を指定。`oxc` と `biome` は同時指定不可                  |
+| `-c`, `--config <ids>` | カンマ区切りで設定 ID を1件以上指定。`oxc` と `biome` は同時指定不可           |
 | `--skip-install`       | 依存関係の導入をスキップ。設定ファイルとスクリプトは適用                       |
 | `--overwrite`          | `update` で選択した既存の同名設定ファイルを丸ごと置換。`.gitignore` は追記のみ |
 | `-n`, `--dry-run`      | ファイル変更・外部コマンド実行なしでプレビュー                                 |
@@ -45,8 +45,8 @@ pnpm dlx @katsu996/common-utils update -c typescript,biome,vitest
 
 ### `update` — 既存プロジェクト
 
-- 読み取り可能な正しい `package.json` が必要です。対話画面の初期選択は既存の設定のみです。Linter がなければ「使用しない」が既定で、Linter だけの導入も可能です。
-- 既存設定は既定で保持します。置換する場合はバックアップを取り、`katsu-config update -c mise --overwrite --dry-run` のように対象を絞ってから `--dry-run` を外してください。別拡張子の Vite/Vitest 設定や `biome.json` は置換しません。
+- 読み取り可能な正しい `package.json` が必要です。依存バージョンやスクリプトの値が文字列でなければ書き込み前に中止します。対話画面の初期選択は既存の設定のみです。Linter がなければ「使用しない」が既定で、Linter だけの導入も可能です。
+- 既存設定は既定で保持します。置換する場合はバックアップを取り、`katsu-config update -c mise --overwrite --dry-run` のように対象を絞ってから `--dry-run` を外してください。別拡張子の Vite/Vitest 設定、`biome.json`、`oxlint.config.ts` は置換しません。
 - インストールに失敗したら原因を解消し、同じ ID で `update` を再実行します。既存設定でも不足する依存やスクリプトを補完します。ファイルの書き込みやパッケージの更新に失敗した場合、終了コードは `1` です。適用済みの変更は自動的には元に戻りません。
 
 ## 設定一覧（`list`）
@@ -61,6 +61,14 @@ pnpm dlx @katsu996/common-utils update -c typescript,biome,vitest
 | `vitest`     | `vitest.config.ts` | `vitest`, `@vitest/coverage-v8` | `test`, `test:watch`, `test:coverage`                              |
 | `gitignore`  | `.gitignore`       | なし                            | なし                                                               |
 
-新規の依存だけをこのパッケージのバージョン指定で固定します。既に宣言された依存のバージョンと同名スクリプトは保持します。CLI の生成ファイルは独立したコピーで、`@katsu996/common-utils` の継承や追加インストールは不要です。
+CLI の生成ファイルは独立したコピーです。既に宣言された依存のバージョンと同名スクリプトは保持し、新規の依存だけを原則このパッケージの指定で固定します。
 
-`.gitignore` は `gitignore` 選択時のみ作成・追記します。生成物などを除外し、共有設定ファイルは除外しません。[旧バージョンからの移行](../guides/migration.md)も参照してください。
+### 設定の組み合わせと例外
+
+- **TypeScript**: 生成時に `node`、Vitest のグローバル API を使う構成では `vitest/globals` の型を有効にします。ルートの `tsconfig.json` にプロジェクト参照がある場合は `tsc -b --noEmit` を使います。TypeScript 5.6 未満を検出した場合はこのスクリプトを追加しません。既存の `type-check` が `tsc --noEmit` の場合は手動で変更してください。
+- **Vitest**: CLI テンプレートとは異なる Vite 設定がある場合、プラグインや `test` 設定を隠さないように `vitest.config.ts` の新規作成を保留します。依存とスクリプトは補完します。必要な `test` 設定は既存の Vite 設定に追加してください。
+- **カバレッジ**: Vitest と `@vitest/coverage-v8` の一方があれば、その固定バージョンまたはインストール済みバージョンに合わせて他方を追加します。バージョン範囲だけで判定できないときは先に `pnpm install` を実行してください。既存の両者に不一致が判明した場合は自動変更せずに中止します。
+- **OXC**: 生成する Oxlint 設定で `node_modules`、`dist`、`build`、`coverage` を除外します。`.gitignore` は不要です。
+- **Git**: `gitignore` 選択時のみ `.gitignore` を作成・追記し、`--dry-run` では追加予定を表示します。既存の `!` で始まる例外を無効にしないよう、否定パターンがある場合は追記を保留します。表示された候補を確認して必要な行だけ手動で追加してください。
+
+[旧バージョンからの移行](../guides/migration.md)も参照してください。

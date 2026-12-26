@@ -26,13 +26,18 @@ describe("package utilities", () => {
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
   });
 
-  it.each([null, [], { scripts: "invalid" }, { devDependencies: [] }])(
-    "不正なマニフェストを拒否する: %j",
-    (pkg) => {
-      writePackageJson(temporaryDirectory, pkg);
-      expect(() => packageUtils.readPackageJson(temporaryDirectory)).toThrow("package.json");
-    },
-  );
+  it.each([
+    null,
+    [],
+    { scripts: "invalid" },
+    { devDependencies: [] },
+    { scripts: { test: false } },
+    { devDependencies: { typescript: null } },
+    { dependencies: { vite: 123 } },
+  ])("不正なマニフェストを拒否する: %j", (pkg) => {
+    writePackageJson(temporaryDirectory, pkg);
+    expect(() => packageUtils.readPackageJson(temporaryDirectory)).toThrow("package.json");
+  });
 
   it("プロジェクト名を検証する", () => {
     expect(packageUtils.validateProjectName("")).toBeUndefined();

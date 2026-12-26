@@ -88,6 +88,47 @@ describe("config files", () => {
     );
   });
 
+  it.each([
+    [[], ["node"]],
+    [["vitest"], ["node", "vitest/globals"]],
+  ])("生成する型定義は選択した設定に合わせる: %j", (selected, types) => {
+    const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
+    expect(configFiles.applyConfigFile(ts, temporaryDirectory, false, selected).success).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(temporaryDirectory, ts.destination))).compilerOptions
+        .types,
+    ).toEqual(types);
+  });
+
+  it("既存の Vite 設定を隠す Vitest 設定は作らない", () => {
+    const vitest = configFiles.CONFIG_FILES.find((file) => file.id === "vitest");
+    fs.writeFileSync(
+      path.join(temporaryDirectory, "vite.config.mts"),
+      "export default {test: {globals: false}}",
+    );
+    expect(configFiles.applyConfigFile(vitest, temporaryDirectory)).toMatchObject({
+      skipped: true,
+      warning: expect.stringContaining("vite.config.mts"),
+    });
+    expect(fs.existsSync(path.join(temporaryDirectory, vitest.destination))).toBe(false);
+    const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
+    configFiles.applyConfigFile(ts, temporaryDirectory, false, ["typescript", "vitest"]);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(temporaryDirectory, ts.destination))).compilerOptions
+        .types,
+    ).toEqual(["node"]);
+  });
+
+  it("oxlint.config.ts があれば --overwrite でも競合する設定を追加しない", () => {
+    const oxc = configFiles.CONFIG_FILES.find((file) => file.id === "oxc");
+    fs.writeFileSync(path.join(temporaryDirectory, "oxlint.config.ts"), "export default {}");
+    expect(configFiles.applyConfigFile(oxc, temporaryDirectory, true)).toMatchObject({
+      skipped: true,
+      file: "oxlint.config.ts",
+    });
+    expect(fs.existsSync(path.join(temporaryDirectory, oxc.destination))).toBe(false);
+  });
+
   it("上書き指定でも別拡張子の Vite 設定を保持し、設定を二重に作らない", () => {
     const vite = configFiles.CONFIG_FILES.find((file) => file.id === "vite");
     const existing = path.join(temporaryDirectory, "vite.config.mts");
@@ -137,6 +178,18 @@ describe("config files", () => {
     expect(first.added.length).toBeGreaterThan(0);
     expect(content).toContain("coverage");
     expect(second).toMatchObject({ success: true, added: [], skipped: true });
+  });
+
+  it("否定パターンがある場合は競合する追記を保留する", () => {
+    const file = path.join(temporaryDirectory, ".gitignore");
+    const original = "dist/*\n!dist/manifest.json\n";
+    fs.writeFileSync(file, original);
+    expect(configFiles.updateGitignore(temporaryDirectory)).toMatchObject({
+      skipped: true,
+      added: [],
+      warning: expect.stringContaining("dist"),
+    });
+    expect(fs.readFileSync(file, "utf8")).toBe(original);
   });
 
   it("gitignore のみ選択かつ未存在の場合はテンプレートから作成する", () => {
@@ -191,11 +244,42 @@ describe("config files", () => {
       dependencies: { typescript: "^5" },
       devDependencies: { "@types/node": "22" },
       optionalDependencies: { vite: "8" },
-      peerDependencies: { vitest: "*" },
+      peerDependencies: { vitest: "3.2.6" },
     };
     expect(configFiles.collectDependencies(["typescript", "vite", "vitest"], pkg)).toEqual([
-      `@vitest/coverage-v8@${configFiles.getLibraryVersions()["@vitest/coverage-v8"]}`,
+      "@vitest/coverage-v8@3.2.6",
     ]);
+  });
+
+  it("Vitest の解決済みバージョンを優先し、不一致や未解決の組合せを拒否する", () => {
+    const collect = (devDependencies) =>
+      configFiles.collectDependencies(
+        ["vitest"],
+        { devDependencies },
+        undefined,
+        temporaryDirectory,
+      );
+    expect(() => collect({ vitest: "^3" })).toThrow("pnpm install");
+    const dir = path.join(temporaryDirectory, "node_modules/vitest");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), '{"version":"3.2.6"}');
+    expect(collect({ vitest: "^3" })).toEqual(["@vitest/coverage-v8@3.2.6"]);
+    expect(collect({ "@vitest/coverage-v8": "4.1.12" })).toEqual(["vitest@4.1.12"]);
+    expect(() => collect({ vitest: "^3", "@vitest/coverage-v8": "4.1.12" })).toThrow("揃えて");
+    expect(collect({ vitest: "^3", "@vitest/coverage-v8": "3.2.6" })).toEqual([]);
+  });
+
+  it("プロジェクト参照には対応した TypeScript でのみビルドモードを使う", () => {
+    fs.writeFileSync(
+      path.join(temporaryDirectory, "tsconfig.json"),
+      '{"files":[],"references":[{"path":"./app"}]}',
+    );
+    const scripts = (typescript) =>
+      configFiles.collectScripts(["typescript"], temporaryDirectory, {
+        devDependencies: { typescript },
+      });
+    expect(scripts("5.6.3")["type-check"]).toBe("tsc -b --noEmit");
+    expect(scripts("5.5.4")).not.toHaveProperty("type-check");
   });
 
   it("バージョン不明の依存関係はエラーとして報告する", () => {

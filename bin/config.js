@@ -35,12 +35,14 @@ function createProgram(dependencies = {}) {
     .option("--overwrite", "update で選択した既存設定を上書き（.gitignore は追記のみ）")
     .hook("preAction", (thisCommand) => {
       const opts = thisCommand.optsWithGlobals();
-      const configIds = opts.config
-        ? opts.config
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean)
-        : null;
+      const configIds =
+        opts.config !== undefined
+          ? opts.config
+              .split(",")
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : null;
+      if (configIds?.length === 0) thisCommand.error("エラー: 設定ファイルIDを指定してください");
       setGlobalOptionsFn({
         config: configIds && [...new Set(configIds)],
         overwrite: !!opts.overwrite,

@@ -15,6 +15,10 @@
 }
 ```
 
+`@/*` は `${configDir}/src/*` に解決します（TypeScript 5.5 以上）。`configDir` は継承元パッケージではなく、利用側の設定ディレクトリです。
+
+共有設定は `types` を固定しません。Node.js API を使う場合は `@types/node` を導入し、`compilerOptions.types` に `"node"` を指定してください。Vitest のグローバル API も使う場合は `"types": ["node", "vitest/globals"]` とします。
+
 ## 設定概要
 
 ### 基本設定

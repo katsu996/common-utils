@@ -31,6 +31,8 @@ pnpm katsu-config -c typescript,biome,vitest
 ## 旧バージョンからの変更点
 
 - 既存の設定は既定で保持されます。置換が必要なファイルだけを `-c` で指定して `--overwrite` を付けます。特に React などの `tsconfig.json` や `vite.config.ts` はそのまま保持してください。既存の依存バージョンとスクリプトも保持されます。
+- React など `tsconfig.json` に `references` がある構成では、TypeScript 5.6 以上で `type-check` を `tsc -b --noEmit` にします。CLI は既存スクリプトを上書きしません。
+- `oxlint.config.ts` が既にあれば `.oxlintrc.json` は作成しません。既存設定にも `ignorePatterns` で `node_modules/`、`dist/`、`build/`、`coverage/` を追加してください。
 - 以前の `oxlint.json` にカスタムルールがある場合、`.oxlintrc.json` がなければリネームし、既にある場合は必要なルールを手動で統合してください。明示的な `-c oxlint.json` の指定も更新します。
 - 既存の `.gitignore` は自動的に除外を解除しません。旧 CLI が追加した `# 設定ファイル` 節を確認し、共有する設定名だけを削除して Git に追加してください。
 - `roundTo` は十進表記の中間値を正の無限大側へ丸め、安全な整数でない桁数は `RangeError` とします。[例と仕様](../api/math.md)を参照してください。
@@ -72,11 +74,12 @@ pnpm add -D typescript @types/node
 
 ### Biome 設定
 
-1. `biome.jsonc` を作成:
+1. `biome.jsonc` を作成。`.gitignore` がない、または空の場合は以下の `vcs` 設定を使い、既存の除外パターンを使う場合はその行を省きます。
 
 ```jsonc
 {
   "extends": ["@katsu996/common-utils/biome"],
+  "vcs": { "useIgnoreFile": false },
   "files": {
     "includes": ["src/**/*"],
   },
@@ -124,7 +127,7 @@ export default mergeConfig(
 
 ### Vitest 設定
 
-1. `vitest.config.ts` を作成:
+1. Vite 設定がなければ `vitest.config.ts` を作成します。既に Vite 設定がある場合は、別ファイルで隠さないよう、元の設定に `test` を追加してください。Vitest のグローバル API を TypeScript で使う場合は `compilerOptions.types` に `vitest/globals` を追加します。
 
 ```typescript
 import { defineConfig, mergeConfig } from "vitest/config";
@@ -133,14 +136,12 @@ import baseConfig from "@katsu996/common-utils/vitest";
 export default mergeConfig(
   baseConfig,
   defineConfig({
-    test: {
-      include: ["tests/**/*.{test,spec}.{js,ts}"],
-    },
+    test: { globals: true },
   }),
 );
 ```
 
-2. 依存関係をインストール:
+2. 未導入なら以下を実行します。既に片方を導入済みなら、もう片方を同じバージョンで追加してください。
 
 ```bash
 pnpm add -D vitest @vitest/coverage-v8
