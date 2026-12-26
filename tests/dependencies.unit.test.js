@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -30,6 +30,24 @@ describe("dependencies", () => {
     expect(collectDependencies(["typescript", "vite", "vitest"], pkg)).toEqual([
       "@vitest/coverage-v8@3.2.6",
     ]);
+  });
+
+  it("Vitest 3 で新規の TypeScript のみ互換版を選び、既存の 7 は維持して警告する", () => {
+    const dir = createTempDirectory();
+    const warn = vi.fn();
+    const devDependencies = { vitest: "3.2.6" };
+    expect(collectDependencies(["typescript"], { devDependencies }, dir, { warn })).toContain(
+      "typescript@6.0.3",
+    );
+    expect(
+      collectDependencies(["typescript"], { devDependencies: { vitest: "^3.2.6" } }, dir),
+    ).toContain("typescript@6.0.3");
+    expect(warn).not.toHaveBeenCalled();
+    devDependencies.typescript = "7.0.2";
+    expect(collectDependencies(["typescript"], { devDependencies }, dir, { warn })).toEqual([
+      `@types/node@${versions["@types/node"]}`,
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("containSubset"));
   });
 
   it("Vitest の解決済みバージョンを使い、不一致や未解決の組合せを拒否する", () => {

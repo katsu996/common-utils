@@ -3,11 +3,6 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { createErrorHandlers } = require("../bin/cli/utils/errors");
-const {
-  globalOptions,
-  setGlobalOptions,
-  resetGlobalOptions,
-} = require("../bin/cli/utils/global-options");
 
 describe("error handlers", () => {
   let handlers;
@@ -62,37 +57,5 @@ describe("error handlers", () => {
 
     registrations.unhandledRejection({ message: "rejected" });
     expect(dependencies.processRef.exit).toHaveBeenCalledWith(1);
-  });
-});
-
-describe("global options", () => {
-  beforeEach(resetGlobalOptions);
-
-  it("グローバルオプションの部分更新で未指定の値を維持する", () => {
-    setGlobalOptions({
-      config: ["typescript"],
-      overwrite: false,
-      dryRun: true,
-      skipInstall: true,
-    });
-    setGlobalOptions({ dryRun: false });
-
-    expect(globalOptions).toEqual({
-      config: ["typescript"],
-      overwrite: false,
-      dryRun: false,
-      skipInstall: true,
-    });
-  });
-
-  it("上書きフラグを含めて既定値に戻す", () => {
-    setGlobalOptions({ config: ["vite"], overwrite: true, dryRun: true, skipInstall: true });
-    resetGlobalOptions();
-    expect(globalOptions).toEqual({
-      config: null,
-      overwrite: false,
-      dryRun: false,
-      skipInstall: false,
-    });
   });
 });

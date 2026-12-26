@@ -95,6 +95,51 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
+  it("古い node_modules に合わせたカバレッジを導入せず、書き込み前に止める", () => {
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^4.0.0"}}');
+    fs.mkdirSync(file("node_modules/vitest"), { recursive: true });
+    fs.writeFileSync(file("node_modules/vitest/package.json"), '{"version":"3.2.6"}');
+    const result = run("update", "-c", "vitest,gitignore");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("pnpm install");
+    expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
+  });
+
+  it.each([
+    ["4.1.12", "3.2.6"],
+    ["^3", "^4"],
+    ["^3", "4.1.12"],
+  ])("--skip-install でも判明している Vitest の不一致は検出する: %s / %s", (vitest, provider) => {
+    fs.writeFileSync(
+      file("package.json"),
+      JSON.stringify({ devDependencies: { vitest, "@vitest/coverage-v8": provider } }),
+    );
+    const result = run("update", "-c", "vitest", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("揃えて");
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
+  it("--skip-install でも未導入の Vitest 3 の範囲と TypeScript 7 の組み合わせを案内する", () => {
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^3","typescript":"^7"}}');
+    const result = run("-c", "vitest", "--skip-install");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("containSubset");
+    expect(JSON.parse(read("package.json")).devDependencies).toEqual({
+      vitest: "^3",
+      typescript: "^7",
+    });
+  });
+
+  it("未導入の古いTypeScript範囲にプロジェクト参照用スクリプトを追加しない", () => {
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"typescript":"~5.5.0"}}');
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    const result = run("-c", "typescript", "--skip-install");
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("追加しません");
+    expect(JSON.parse(read("package.json")).scripts).toBeUndefined();
+  });
+
   it("設定を書き込めないときは完了を表示せず失敗する", () => {
     fs.mkdirSync(file("tsconfig.json"));
     const result = run("update", "-c", "typescript", "--skip-install");

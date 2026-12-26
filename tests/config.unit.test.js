@@ -10,7 +10,6 @@ function createDependencies(overrides = {}) {
     fsModule: { existsSync: vi.fn().mockReturnValue(false) },
     programRef: new Command(),
     setupProcessHandlersFn: vi.fn(),
-    setGlobalOptionsFn: vi.fn(),
     initCommandFn: vi.fn().mockResolvedValue(undefined),
     updateCommandFn: vi.fn().mockResolvedValue(undefined),
     listCommandFn: vi.fn().mockResolvedValue(undefined),
@@ -26,7 +25,7 @@ describe("config CLI", () => {
     dependencies = createDependencies();
   });
 
-  it("グローバルオプションを正規化して list コマンドへ渡す", async () => {
+  it("実行オプションを正規化して update コマンドへ渡す", async () => {
     const cli = createProgram(dependencies);
 
     await cli.parseAsync([
@@ -36,19 +35,18 @@ describe("config CLI", () => {
       "typescript, vite, ,vitest",
       "--dry-run",
       "--skip-install",
-      "list",
+      "update",
     ]);
 
     expect(dependencies.setupProcessHandlersFn).toHaveBeenCalledOnce();
-    expect(dependencies.setGlobalOptionsFn).toHaveBeenCalledWith({
+    expect(dependencies.updateCommandFn).toHaveBeenCalledWith({
       config: ["typescript", "vite", "vitest"],
       overwrite: false,
       dryRun: true,
       skipInstall: true,
     });
-    expect(dependencies.listCommandFn).toHaveBeenCalledOnce();
+    expect(dependencies.listCommandFn).not.toHaveBeenCalled();
     expect(dependencies.initCommandFn).not.toHaveBeenCalled();
-    expect(dependencies.updateCommandFn).not.toHaveBeenCalled();
   });
 
   it("空の設定一覧ではコマンドを開始しない", async () => {
@@ -82,9 +80,9 @@ describe("config CLI", () => {
   it("--config 未指定時は null と既定フラグを設定する", async () => {
     const cli = createProgram(dependencies);
 
-    await cli.parseAsync(["node", "katsu-config", "list"]);
+    await cli.parseAsync(["node", "katsu-config", "init"]);
 
-    expect(dependencies.setGlobalOptionsFn).toHaveBeenCalledWith({
+    expect(dependencies.initCommandFn).toHaveBeenCalledWith({
       config: null,
       overwrite: false,
       dryRun: false,
@@ -92,7 +90,7 @@ describe("config CLI", () => {
     });
   });
 
-  it("予期しない CLI 例外を handleError と終了コードへ委譲する", async () => {
+  it("予期しない CLI 例外の処理は handleError だけに委譲する", async () => {
     const { programRef } = dependencies;
     vi.spyOn(programRef, "parseAsync").mockRejectedValue(new Error("parse failed"));
     const processRef = { cwd: () => "/workspace", exit: vi.fn() };
@@ -109,7 +107,7 @@ describe("config CLI", () => {
     expect(handleErrorFn).toHaveBeenCalledWith(
       expect.objectContaining({ message: "parse failed" }),
     );
-    expect(processRef.exit).toHaveBeenCalledWith(1);
+    expect(processRef.exit).not.toHaveBeenCalled();
   });
 
   it("必須値欠落エラーでは重複したエラー表示を行わず終了する", async () => {

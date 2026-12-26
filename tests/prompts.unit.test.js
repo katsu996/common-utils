@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
 const { createPrompts } = require("../bin/cli/ui/prompts");
-
-const configFiles = [
-  { id: "typescript", label: "TypeScript設定", destination: "tsconfig.json" },
-  { id: "vite", label: "Vite設定", destination: "vite.config.ts" },
-  { id: "oxc", label: "OXC設定", destination: ".oxlintrc.json" },
-  { id: "biome", label: "Biome設定", destination: "biome.jsonc" },
-];
+const { checkConfigFileStatus } = require("../bin/cli/config-files");
 
 function createDependencies(overrides = {}) {
   return {
@@ -18,13 +16,6 @@ function createDependencies(overrides = {}) {
     multiselectFn: vi.fn().mockResolvedValue(["typescript"]),
     isCancelFn: vi.fn().mockReturnValue(false),
     cancelFn: vi.fn(),
-    themeModule: {
-      warning: vi.fn((message) => message),
-      muted: vi.fn((message) => message),
-    },
-    configFiles,
-    globalOptionsRef: { config: null },
-    validateConfigIdsFn: vi.fn(),
     ...overrides,
   };
 }
@@ -53,7 +44,9 @@ describe("prompts", () => {
     const prompts = createPrompts(dependencies);
     const result = await prompts.getProjectNameInput();
     expect(result).toBeUndefined();
-    expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
+    expect(stripVTControlCharacters(dependencies.cancelFn.mock.calls[0][0])).toBe(
+      "設定をキャンセルしました",
+    );
   });
 
   it("プロジェクト名のバリデーションで文字数と使用可能文字を検証する", async () => {
@@ -69,14 +62,21 @@ describe("prompts", () => {
     expect(validate("valid_name-1")).toBeUndefined();
   });
 
-  it("グローバル指定の設定 ID は検証後にそのまま返す", async () => {
-    dependencies.globalOptionsRef.config = ["typescript", "vite"];
-
-    const result = await createPrompts(dependencies).getConfigFileSelection();
-
-    expect(result).toEqual(["typescript", "vite"]);
-    expect(dependencies.validateConfigIdsFn).toHaveBeenCalledWith(["typescript", "vite"]);
-    expect(dependencies.selectFn).not.toHaveBeenCalled();
+  it("上書き指定でも別拡張子の設定は実際の名前で保持と表示する", async () => {
+    const dir = createTempDirectory();
+    fs.writeFileSync(path.join(dir, "vite.config.mts"), "export default {}");
+    fs.writeFileSync(path.join(dir, "biome.json"), "{}");
+    await createPrompts(dependencies).getConfigFileSelection(
+      checkConfigFileStatus(dir, { overwrite: true }),
+    );
+    expect(dependencies.multiselectFn.mock.calls[0][0].options).toContainEqual({
+      value: "vite",
+      label: "Vite設定を保持 (vite.config.mts)",
+    });
+    expect(dependencies.selectFn.mock.calls[0][0].options).toContainEqual({
+      value: "biome",
+      label: "Biome設定を保持 (biome.json)",
+    });
   });
 
   it("linter 選択が undefined の場合は複数選択に進まない", async () => {
@@ -90,7 +90,9 @@ describe("prompts", () => {
 
     expect(result).toEqual(["typescript", "oxc"]);
     expect(dependencies.multiselectFn).toHaveBeenCalledWith(
-      expect.objectContaining({ initialValues: ["typescript", "vite"] }),
+      expect.objectContaining({
+        initialValues: ["typescript", "mise", "vite", "vitest", "gitignore"],
+      }),
     );
   });
 
@@ -121,18 +123,18 @@ describe("prompts", () => {
     const result = await createPrompts(dependencies).getConfigFileSelection();
 
     expect(result).toBeNull();
-    expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
+    expect(stripVTControlCharacters(dependencies.cancelFn.mock.calls[0][0])).toBe(
+      "設定をキャンセルしました",
+    );
   });
 
   it("既存プロジェクトでは存在する設定を初期選択し、linter を保持する", async () => {
     dependencies.selectFn.mockResolvedValue("biome");
     dependencies.multiselectFn.mockResolvedValue(["typescript", "vite"]);
-    const fileStatus = [
-      { id: "typescript", exists: true },
-      { id: "vite", exists: false },
-      { id: "oxc", exists: false },
-      { id: "biome", exists: true },
-    ];
+    const dir = createTempDirectory();
+    fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
+    fs.writeFileSync(path.join(dir, "biome.jsonc"), "{}");
+    const fileStatus = checkConfigFileStatus(dir);
 
     const result = await createPrompts(dependencies).getConfigFileSelection(fileStatus);
 
@@ -143,10 +145,10 @@ describe("prompts", () => {
     expect(dependencies.multiselectFn).toHaveBeenCalledWith(
       expect.objectContaining({
         initialValues: ["typescript"],
-        options: [
-          { value: "typescript", label: "TypeScript設定を保持" },
-          { value: "vite", label: "Vite設定を追加" },
-        ],
+        options: expect.arrayContaining([
+          { value: "typescript", label: "TypeScript設定を保持 (tsconfig.json)" },
+          { value: "vite", label: "Vite設定を追加 (vite.config.ts)" },
+        ]),
       }),
     );
   });

@@ -25,6 +25,7 @@ const CONFIG_FILES = [
   },
   {
     id: "biome",
+    category: "linter",
     label: "Biome設定 (biome.jsonc)",
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
@@ -47,6 +48,7 @@ const CONFIG_FILES = [
   },
   {
     id: "oxc",
+    category: "linter",
     label: "OXC設定 (.oxlintrc.json)",
     source: path.resolve(packageRoot, "oxlint.base.json"),
     destination: ".oxlintrc.json",
@@ -99,4 +101,12 @@ const CONFIG_FILES = [
   },
 ];
 
-module.exports = { CONFIG_FILES, packageRoot };
+const CONFIG_BY_ID = new Map(CONFIG_FILES.map((file) => [file.id, file]));
+
+function getConfig(id) {
+  const config = CONFIG_BY_ID.get(id);
+  if (!config) throw new Error(`無効な設定ファイルID: ${id}`);
+  return config;
+}
+
+module.exports = { CONFIG_FILES, getConfig, packageRoot };

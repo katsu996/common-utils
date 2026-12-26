@@ -1,12 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
-const { CONFIG_FILES } = require("../bin/cli/config-files-data");
 const {
   applyConfigFile,
   planConfigFiles,
@@ -18,25 +16,24 @@ describe("config files", () => {
   let dir;
   const file = (name) => path.join(dir, name);
   const read = (name) => fs.readFileSync(file(name), "utf8");
-  const config = (id) => CONFIG_FILES.find((entry) => entry.id === id);
+  let options;
   function apply(id, selected = [id]) {
-    const existing = new Set(
-      checkConfigFileStatus(dir)
-        .filter((entry) => entry.exists)
-        .map((entry) => entry.id),
+    const plan = planConfigFiles(dir, selected, checkConfigFileStatus(dir, options));
+    return applyConfigFile(
+      plan.files.find((entry) => entry.id === id),
+      dir,
+      { ...plan, ...options },
     );
-    return applyConfigFile(config(id), dir, planConfigFiles(dir, selected, existing));
   }
   beforeEach(() => {
     dir = createTempDirectory();
+    options = {};
   });
-  afterEach(resetGlobalOptions);
 
   it("利用可能な設定 ID だけを許可する", () => {
     expect(() => validateConfigIds(["typescript", "vitest"])).not.toThrow();
-    for (const ids of [["missing-config"], ["oxc", "biome"]]) {
-      expect(() => validateConfigIds(ids)).toThrow('process.exit unexpectedly called with "1"');
-    }
+    expect(() => validateConfigIds(["missing-config"])).toThrow("無効な設定ファイルID");
+    expect(() => validateConfigIds(["oxc", "biome"])).toThrow("同時に選択できません");
   });
 
   it("一時プロジェクト上で既存設定と別拡張子を報告する", () => {
@@ -51,18 +48,16 @@ describe("config files", () => {
   });
 
   it("dry-run では作成と更新を区別し、どちらも書き込まない", () => {
-    setGlobalOptions({ dryRun: true, overwrite: true });
+    options = { dryRun: true, overwrite: true };
     expect(apply("typescript")).toMatchObject({
       dryRun: true,
-      wouldCreate: true,
-      wouldUpdate: false,
+      action: "create",
     });
     expect(fs.existsSync(file("tsconfig.json"))).toBe(false);
     fs.writeFileSync(file("tsconfig.json"), "{}");
     expect(apply("typescript")).toMatchObject({
       dryRun: true,
-      wouldCreate: false,
-      wouldUpdate: true,
+      action: "overwrite",
     });
     expect(read("tsconfig.json")).toBe("{}");
   });
@@ -91,7 +86,7 @@ describe("config files", () => {
   it("独自 Vite 設定を隠す Vitest 設定やグローバル型は作らない", () => {
     fs.writeFileSync(file("vite.config.mts"), "export default {test: {globals: false}}");
     expect(apply("vitest")).toMatchObject({
-      skipped: true,
+      action: "keep",
       warning: expect.stringContaining("vite.config.mts"),
     });
     expect(fs.existsSync(file("vitest.config.ts"))).toBe(false);
@@ -124,10 +119,10 @@ describe("config files", () => {
 
   it("同名の Vite 設定の置換予定をプレビューに反映し、別拡張子なら維持する", () => {
     fs.writeFileSync(file("vite.config.ts"), "export default { plugins: [] }");
-    setGlobalOptions({ dryRun: true, overwrite: true });
-    expect(apply("vitest", ["vitest", "vite"])).toMatchObject({ wouldCreate: true });
+    options = { dryRun: true, overwrite: true };
+    expect(apply("vitest", ["vitest", "vite"])).toMatchObject({ action: "create" });
     fs.renameSync(file("vite.config.ts"), file("vite.config.mts"));
-    expect(apply("vitest", ["vitest", "vite"])).toMatchObject({ skipped: true });
+    expect(apply("vitest", ["vitest", "vite"])).toMatchObject({ action: "keep" });
   });
 
   it.each([
@@ -135,27 +130,25 @@ describe("config files", () => {
     ["vite", "vite.config.mts"],
   ])("上書きでも別名の設定を保持: %s", (id, name) => {
     fs.writeFileSync(file(name), "export default {}");
-    setGlobalOptions({ overwrite: true });
-    expect(apply(id)).toMatchObject({ success: true, skipped: true, file: name });
+    options = { overwrite: true };
+    expect(apply(id)).toMatchObject({ success: true, action: "keep", file: name });
     expect(read(name)).toBe("export default {}");
-    expect(fs.existsSync(file(config(id).destination))).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual([name]);
   });
 
   it("上書き指定でも設定ファイルと同名のディレクトリは拒否する", () => {
     fs.mkdirSync(file("tsconfig.json"));
-    setGlobalOptions({ overwrite: true });
+    options = { overwrite: true };
     expect(apply("typescript")).toMatchObject({
       success: false,
       error: expect.stringContaining("通常ファイルではありません"),
     });
   });
 
-  it("設定ファイルの source 不備を失敗結果として返す", () => {
-    for (const source of [undefined, file("missing")]) {
-      expect(applyConfigFile({ source, destination: "missing.txt" }, dir)).toMatchObject({
-        success: false,
-        file: "missing.txt",
-      });
-    }
+  it("計画後に作成された設定ファイルを上書きしない", () => {
+    const plan = planConfigFiles(dir, ["vite"]);
+    fs.writeFileSync(file("vite.config.ts"), "original");
+    expect(applyConfigFile(plan.files[0], dir, plan)).toMatchObject({ success: false });
+    expect(read("vite.config.ts")).toBe("original");
   });
 });

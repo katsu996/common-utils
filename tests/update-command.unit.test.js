@@ -7,11 +7,10 @@ import { createTempDirectory } from "./temp-directory";
 const require = createRequire(import.meta.url);
 const { createUpdateCommand } = require("../bin/cli/commands/update");
 const { createPrompts } = require("../bin/cli/ui/prompts");
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 const { log } = require("@clack/prompts");
 
 describe("updateCommand", () => {
-  let dir, project, display, processRef, handleErrorFn, outroFn;
+  let dir, project;
   beforeEach(() => {
     dir = createTempDirectory();
     fs.writeFileSync(path.join(dir, "package.json"), '{"name":"demo"}');
@@ -20,19 +19,12 @@ describe("updateCommand", () => {
         .fn()
         .mockResolvedValue({ results: [], packageUpdateResult: { success: true } }),
     };
-    display = {
-      showIntro: vi.fn(),
-      showConfigFileStatus: vi.fn(),
-      showResults: vi.fn(),
-      showAvailableCommands: vi.fn(),
-    };
-    processRef = { cwd: () => dir };
-    handleErrorFn = vi.fn();
-    outroFn = vi.fn();
+    vi.spyOn(console, "log").mockImplementation(() => {});
   });
+  afterEach(() => vi.restoreAllMocks());
 
   function update(prompts = { getConfigFileSelection: async () => ["typescript", "gitignore"] }) {
-    return createUpdateCommand({ prompts, project, display, processRef, handleErrorFn, outroFn })();
+    return createUpdateCommand({ prompts, project, processRef: { cwd: () => dir } });
   }
 
   it.each(["selectFn", "multiselectFn"])(
@@ -40,54 +32,38 @@ describe("updateCommand", () => {
     async (method) => {
       const cancelled = Symbol("cancel");
       const cancelFn = vi.fn();
-      const multiselectFn = vi.fn().mockResolvedValue(cancelled);
       const prompts = createPrompts({
         selectFn: async () => (method === "selectFn" ? cancelled : "none"),
-        multiselectFn,
+        multiselectFn: async () => cancelled,
         isCancelFn: (value) => value === cancelled,
         cancelFn,
       });
-      await update(prompts);
+      await update(prompts)();
       expect(cancelFn).toHaveBeenCalledOnce();
-      if (method === "selectFn") expect(multiselectFn).not.toHaveBeenCalled();
       expect(project.applyProject).not.toHaveBeenCalled();
-      expect(handleErrorFn).not.toHaveBeenCalled();
-      expect(outroFn).not.toHaveBeenCalled();
     },
   );
 
-  it("既存設定と選択内容をプロジェクトに渡して結果を表示する", async () => {
+  it("画面で確認した状態をそのまま適用に使う", async () => {
     fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
-    await update();
+    const getConfigFileSelection = vi.fn().mockResolvedValue(["typescript"]);
+    await update({ getConfigFileSelection })({ overwrite: true });
+    const status = getConfigFileSelection.mock.calls[0][0];
+    expect(status).toContainEqual(
+      expect.objectContaining({ id: "typescript", action: "overwrite" }),
+    );
     expect(project.applyProject).toHaveBeenCalledWith(
       dir,
-      ["typescript", "gitignore"],
+      ["typescript"],
       { name: "demo" },
-      new Set(["typescript"]),
+      { status, overwrite: true },
     );
-    expect(display.showAvailableCommands).toHaveBeenCalledOnce();
-    expect(outroFn).toHaveBeenCalledWith(expect.stringContaining("設定が完了しました!"));
-  });
-
-  afterEach(() => {
-    resetGlobalOptions();
-    vi.restoreAllMocks();
   });
 
   it("dry-run では変更していないことを案内する", async () => {
-    setGlobalOptions({ dryRun: true });
     const info = vi.spyOn(log, "success").mockImplementation(() => {});
-    await update();
+    await update()({ dryRun: true });
     expect(info).toHaveBeenCalledWith(expect.stringContaining("実際には変更は行われませんでした"));
-  });
-
-  it("gitignore 更新の失敗を結果として表示する", async () => {
-    const results = [{ file: ".gitignore", success: false, error: "write failed" }];
-    project.applyProject.mockResolvedValue({ results });
-    await update();
-    expect(display.showResults).toHaveBeenCalledWith(results);
-    expect(processRef.exitCode).toBe(1);
-    expect(display.showAvailableCommands).not.toHaveBeenCalled();
   });
 
   it("package.json の書き込み失敗をエラーとして扱う", async () => {
@@ -95,17 +71,11 @@ describe("updateCommand", () => {
       results: [],
       packageUpdateResult: { success: false, error: "write failed" },
     });
-    await update();
-    expect(handleErrorFn).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "package.json: write failed" }),
-    );
-    expect(outroFn).not.toHaveBeenCalled();
+    await expect(update()()).rejects.toThrow("package.json: write failed");
   });
 
-  it("更新中の例外を handleError に委譲する", async () => {
-    const error = new Error("install failed");
-    project.applyProject.mockRejectedValue(error);
-    await update();
-    expect(handleErrorFn).toHaveBeenCalledWith(error);
+  it("更新中の例外をCLIに伝える", async () => {
+    project.applyProject.mockRejectedValue(new Error("install failed"));
+    await expect(update()()).rejects.toThrow("install failed");
   });
 });

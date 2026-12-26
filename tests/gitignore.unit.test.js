@@ -7,7 +7,6 @@ import { createTempDirectory } from "./temp-directory";
 const require = createRequire(import.meta.url);
 const { updateGitignore } = require("../bin/cli/gitignore");
 const { checkConfigFileStatus } = require("../bin/cli/config-files");
-const { setGlobalOptions, resetGlobalOptions } = require("../bin/cli/utils/global-options");
 
 describe("gitignore", () => {
   let dir, file;
@@ -16,7 +15,6 @@ describe("gitignore", () => {
     file = path.join(dir, ".gitignore");
   });
   afterEach(() => {
-    resetGlobalOptions();
     vi.restoreAllMocks();
   });
 
@@ -26,11 +24,11 @@ describe("gitignore", () => {
       fs.writeFileSync(file, content);
       expect(updateGitignore(dir)).toMatchObject({
         success: true,
-        wasExisting: true,
+        action: "append",
         added: expect.arrayContaining(["coverage"]),
       });
       expect(fs.readFileSync(file, "utf8")).toMatch(/^node_modules\n\.DS_Store/);
-      expect(updateGitignore(dir)).toMatchObject({ success: true, added: [], skipped: true });
+      expect(updateGitignore(dir)).toMatchObject({ success: true, added: [], action: "keep" });
     },
   );
 
@@ -38,7 +36,7 @@ describe("gitignore", () => {
     const original = "dist/*\n!dist/manifest.json\n";
     fs.writeFileSync(file, original);
     expect(updateGitignore(dir)).toMatchObject({
-      skipped: true,
+      action: "keep",
       added: [],
       warning: expect.stringContaining("dist"),
     });
@@ -46,11 +44,9 @@ describe("gitignore", () => {
   });
 
   it("dry-run では作成せず、通常実行ではテンプレートから作成する", () => {
-    setGlobalOptions({ dryRun: true });
-    expect(updateGitignore(dir)).toMatchObject({ success: true, dryRun: true });
+    expect(updateGitignore(dir, { dryRun: true })).toMatchObject({ success: true, dryRun: true });
     expect(fs.existsSync(file)).toBe(false);
-    resetGlobalOptions();
-    expect(updateGitignore(dir)).toMatchObject({ success: true, wasExisting: false });
+    expect(updateGitignore(dir)).toMatchObject({ success: true, action: "create" });
     expect(fs.readFileSync(file, "utf8")).toContain("node_modules");
     expect(updateGitignore(path.join(dir, "missing"))).toMatchObject({ success: false });
   });
