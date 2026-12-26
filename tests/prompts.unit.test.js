@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
 const { createPrompts } = require("../bin/cli/ui/prompts");
-
 const { checkConfigFileStatus } = require("../bin/cli/config-files");
 
 function createDependencies(overrides = {}) {
@@ -44,7 +44,9 @@ describe("prompts", () => {
     const prompts = createPrompts(dependencies);
     const result = await prompts.getProjectNameInput();
     expect(result).toBeUndefined();
-    expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
+    expect(stripVTControlCharacters(dependencies.cancelFn.mock.calls[0][0])).toBe(
+      "設定をキャンセルしました",
+    );
   });
 
   it("プロジェクト名のバリデーションで文字数と使用可能文字を検証する", async () => {
@@ -121,7 +123,9 @@ describe("prompts", () => {
     const result = await createPrompts(dependencies).getConfigFileSelection();
 
     expect(result).toBeNull();
-    expect(dependencies.cancelFn).toHaveBeenCalledWith("設定をキャンセルしました");
+    expect(stripVTControlCharacters(dependencies.cancelFn.mock.calls[0][0])).toBe(
+      "設定をキャンセルしました",
+    );
   });
 
   it("既存プロジェクトでは存在する設定を初期選択し、linter を保持する", async () => {

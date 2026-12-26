@@ -95,7 +95,7 @@ function createProjectService(dependencies = {}) {
     const results = applyConfigFiles(projectDir, plan);
     if (results.some((result) => !result.success))
       return { results, packageUpdateResult: undefined };
-    if (isNew || missing.length) {
+    if (isNew || missing.length || skipInstall) {
       try {
         await installDependencies(projectDir, missing, { dryRun, skipInstall });
         if (!dryRun && !skipInstall && selected.includes("vitest"))

@@ -37,7 +37,12 @@ function supportsBuildMode(pkg, projectDir) {
 }
 
 function checkPair(runner, provider) {
-  if (runner && provider && runner !== provider) {
+  if (!runner || !provider || runner === provider) return;
+  if (
+    semver.validRange(runner) &&
+    semver.validRange(provider) &&
+    !semver.intersects(runner, provider)
+  ) {
     throw new Error(`vitest (${runner}) と ${coverage} (${provider}) のバージョンを揃えてください`);
   }
 }
@@ -61,7 +66,7 @@ function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
   if (selected.includes("vitest")) {
     const providerSpec = dependencySpec(pkg, coverage);
     const provider = resolvedVersion(projectDir, coverage, providerSpec);
-    checkPair(runner, provider);
+    checkPair(runner ?? runnerSpec, provider ?? providerSpec);
     if (
       !skipInstall &&
       ((runnerSpec !== undefined && !runner) || (providerSpec !== undefined && !provider))
@@ -70,8 +75,8 @@ function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
         `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
       );
     }
-    runner ??= provider ?? versions.vitest;
-    pinned.vitest = pinned[coverage] = runner;
+    if (runnerSpec === undefined) runner = provider ?? providerSpec ?? versions.vitest;
+    if (!skipInstall) pinned.vitest = pinned[coverage] = runner;
   }
 
   // Vitest 3 と @types/chai の containSubset 宣言は TypeScript 7 で衝突する。
@@ -96,6 +101,7 @@ function collectDependencies(
   { skipInstall = false, warn = console.warn } = {},
 ) {
   const pinned = compatibleVersions(selected, pkg, projectDir, skipInstall, warn);
+  if (skipInstall) return [];
   const missing = new Set();
   for (const id of selected) {
     const file = getConfig(id);

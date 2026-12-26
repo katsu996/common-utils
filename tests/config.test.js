@@ -105,15 +105,30 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
   });
 
-  it("--skip-install でも判明している Vitest の不一致は検出する", () => {
+  it.each([
+    ["4.1.12", "3.2.6"],
+    ["^3", "^4"],
+    ["^3", "4.1.12"],
+  ])("--skip-install でも判明している Vitest の不一致は検出する: %s / %s", (vitest, provider) => {
     fs.writeFileSync(
       file("package.json"),
-      '{"devDependencies":{"vitest":"4.1.12","@vitest/coverage-v8":"3.2.6"}}',
+      JSON.stringify({ devDependencies: { vitest, "@vitest/coverage-v8": provider } }),
     );
     const result = run("update", "-c", "vitest", "--skip-install");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("揃えて");
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
+  it("--skip-install でも未導入の Vitest 3 の範囲と TypeScript 7 の組み合わせを案内する", () => {
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^3","typescript":"^7"}}');
+    const result = run("-c", "vitest", "--skip-install");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("containSubset");
+    expect(JSON.parse(read("package.json")).devDependencies).toEqual({
+      vitest: "^3",
+      typescript: "^7",
+    });
   });
 
   it("未導入の古いTypeScript範囲にプロジェクト参照用スクリプトを追加しない", () => {
