@@ -49,9 +49,12 @@ import { add } from "@katsu996/common-utils/math";
 
 #### Biome 設定
 
+`.gitignore` がない、または空の場合は次のように `useIgnoreFile` を無効にします。既存の除外パターンを使う場合は `vcs` の行を省いてください。
+
 ```jsonc
 {
   "extends": ["@katsu996/common-utils/biome"],
+  "vcs": { "useIgnoreFile": false },
   "files": {
     "includes": ["src/**/*"],
   },
@@ -79,6 +82,8 @@ export default mergeConfig(
 
 #### Vitest 設定
 
+既存の Vite 設定がある場合、別の `vitest.config.ts` はそれを自動継承しません。必要な `test` 設定を Vite 側に追加するか、既存設定も明示的にマージしてください。
+
 ```typescript
 import { defineConfig, mergeConfig } from "vitest/config";
 import baseConfig from "@katsu996/common-utils/vitest";
@@ -86,9 +91,7 @@ import baseConfig from "@katsu996/common-utils/vitest";
 export default mergeConfig(
   baseConfig,
   defineConfig({
-    test: {
-      include: ["tests/**/*.{test,spec}.{js,ts}"],
-    },
+    test: { globals: true },
   }),
 );
 ```

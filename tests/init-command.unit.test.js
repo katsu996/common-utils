@@ -66,7 +66,12 @@ describe("initCommand", () => {
       "typescript",
     ]);
     expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
-    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"], {});
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(
+      ["typescript"],
+      {},
+      undefined,
+      "/workspace/sample-app",
+    );
     expect(dependencies.installDependenciesFn).toHaveBeenCalledWith("/workspace/sample-app", [
       "typescript",
       "@types/node",

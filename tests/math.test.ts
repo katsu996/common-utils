@@ -182,6 +182,21 @@ describe("Math utilities", () => {
       expect(() => roundTo(1, 1.5)).toThrow(RangeError);
     });
 
+    it("十進表記の丸め対象を二重に丸めず、桁上がりと符号を保持する", () => {
+      expect(roundTo(12345678901234.564, 2)).toBe(12345678901234.56);
+      expect(roundTo(12.345678901234544, 14)).toBe(12.34567890123454);
+      expect(roundTo(-12345678901234.566, 2)).toBe(-12345678901234.57);
+      expect(roundTo(-1.00501, 2)).toBe(-1.01);
+      expect(roundTo(9.995, 2)).toBe(10);
+      expect(roundTo(500, -3)).toBe(1000);
+      expect(roundTo(-500, -3)).toBe(-0);
+      expect(roundTo(-5e-324, 323)).toBe(-0);
+      expect(roundTo(5e-324, 323)).toBe(1e-323);
+      expect(roundTo(-1, Number.MIN_SAFE_INTEGER)).toBe(-0);
+      expect(roundTo(1, Number.MIN_SAFE_INTEGER)).toBe(0);
+      expect(roundTo(1, Number.MAX_SAFE_INTEGER)).toBe(1);
+    });
+
     it("should handle integer values", () => {
       expect(roundTo(42, 0)).toBe(42);
       expect(roundTo(42, 2)).toBe(42);

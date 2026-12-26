@@ -13,6 +13,22 @@ function run(cwd, command, ...args) {
   execFileSync(command, args, { cwd, stdio: "inherit" });
 }
 
+function expectFailure(cwd, pattern, ...args) {
+  assert.throws(
+    () =>
+      execFileSync("pnpm", args, {
+        cwd,
+        stdio: "pipe",
+        encoding: "utf8",
+        env: { ...process.env, NO_COLOR: "1" },
+      }),
+    (error) => {
+      assert.match(`${error.stdout}\n${error.stderr}`, pattern);
+      return error.status > 0;
+    },
+  );
+}
+
 try {
   run(process.cwd(), "pnpm", "pack", "--pack-destination", root);
   const tarball = join(
@@ -27,6 +43,18 @@ try {
   const pkg = require(`${name}/package.json`);
   for (const key of Object.keys(pkg.exports)) require.resolve(name + key.slice(1));
   assert.equal(require(name).add(2, 3), 5);
+  run(
+    app,
+    process.execPath,
+    "--input-type=module",
+    "-e",
+    `import {add} from '${name}'; import {sub} from '${name}/math'; if (sub(add(2,3),1)!==4) throw Error('ESM')`,
+  );
+  assert.ok(
+    !readdirSync(join(app, "node_modules", name, "dist")).some((file) =>
+      file.endsWith(".d.ts.map"),
+    ),
+  );
   const cli = join(app, "node_modules", name, "bin/config.js");
   const apply = (cwd, ids) => run(cwd, process.execPath, cli, "update", "-c", ids);
   writeFileSync(
@@ -39,17 +67,36 @@ try {
   );
   writeFileSync(
     join(app, "src/value.test.ts"),
-    'import { expect, test } from "vitest";\nimport { value } from "./value";\ntest("add", () => expect(value).toBe(3));\n',
+    'import { expect, test } from "vitest";\nimport { value } from "@/value";\ntest("add", () => expect(value).toBe(3));\n',
   );
   apply(app, "typescript,vite,vitest,biome");
   run(app, "pnpm", "type-check");
   run(app, "pnpm", "exec", "biome", "lint", "src");
-  apply(app, "oxc,gitignore");
+  writeFileSync(
+    join(app, "biome.jsonc"),
+    JSON.stringify({ extends: [`${name}/biome`], vcs: { useIgnoreFile: false } }),
+  );
+  run(app, "pnpm", "exec", "biome", "lint", "src");
+  apply(app, "oxc");
   const rules = JSON.parse(
     execFileSync("pnpm", ["exec", "oxlint", "--print-config"], { cwd: app }),
   ).rules;
   assert.equal(rules["no-debugger"], "deny");
+  const vendor = join(app, "node_modules", "fixture");
+  mkdirSync(vendor);
+  const dependency = "debugger; export const x = 1; export {};\n";
+  writeFileSync(join(vendor, "index.ts"), dependency);
+  run(app, "pnpm", "exec", "oxlint", "--fix");
+  assert.equal(readFileSync(join(vendor, "index.ts"), "utf8"), dependency);
+  writeFileSync(join(app, "src/debug.ts"), "debugger;\n");
+  expectFailure(app, /no-debugger/, "exec", "oxlint");
+  rmSync(join(app, "src/debug.ts"));
   run(app, "git", "init", "-q");
+  apply(app, "gitignore");
+  writeFileSync(
+    join(app, "src/globals.test.ts"),
+    'import { sep } from "node:path"; test("globals", () => expect(sep).toBeTruthy());',
+  );
   run(app, "git", "add", ".");
   run(app, "git", "checkout-index", "-a", `--prefix=${checkout}/`);
   for (const file of [
@@ -64,9 +111,31 @@ try {
   run(checkout, "pnpm", "install", "--frozen-lockfile");
   run(checkout, "pnpm", "type-check");
   run(checkout, "pnpm", "exec", "vite", "build");
-  run(checkout, "pnpm", "exec", "vitest", "run");
+  for (const dir of ["dist", "build", "node_modules/example"]) {
+    const target = join(checkout, "packages/nested", dir);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, "ignored.test.js"), 'throw Error("unexpected discovery")');
+  }
+  const tsx = join(checkout, "src/example.test.tsx");
+  writeFileSync(tsx, 'test("tsx", () => { throw Error("tsx-detected") });');
+  expectFailure(checkout, /tsx-detected/, "exec", "vitest", "run");
+  writeFileSync(join(checkout, "src/example.tsx"), "export const value = 1;");
+  writeFileSync(tsx, 'import {value} from "@/example"; test("tsx", () => expect(value).toBe(1));');
+  run(checkout, "pnpm", "exec", "vitest", "run", "--coverage");
+  const summary = JSON.parse(readFileSync(join(checkout, "coverage/coverage-summary.json")));
+  assert.ok(
+    Object.entries(summary).some(
+      ([file, data]) => file.endsWith("example.tsx") && data.lines.covered > 0,
+    ),
+  );
 
-  writeFileSync(join(app, "tsconfig.json"), JSON.stringify({ extends: `${name}/tsconfig` }));
+  writeFileSync(
+    join(app, "tsconfig.json"),
+    JSON.stringify({
+      extends: `${name}/tsconfig`,
+      compilerOptions: { types: ["node", "vitest/globals"] },
+    }),
+  );
   for (const tool of ["vite", "vitest"]) {
     const source = tool === "vite" ? "vite" : "vitest/config";
     writeFileSync(
@@ -95,6 +164,45 @@ try {
   for (const [dep, version] of Object.entries(original.devDependencies))
     assert.equal(updated.devDependencies[dep], version);
   run(react, "pnpm", "build");
+  run(react, "pnpm", "type-check");
+  writeFileSync(
+    join(react, "src/App.test.tsx"),
+    'import {test,expect} from "vitest"; test("react", () => expect((<div />).type).toBe("div"));',
+  );
+  run(react, "pnpm", "exec", "vitest", "run");
+  writeFileSync(join(react, "src/broken.ts"), 'export const mustFail: number = "broken";');
+  expectFailure(react, /TS2322/, "type-check");
+
+  const legacy = join(root, "legacy");
+  mkdirSync(join(legacy, "src"), { recursive: true });
+  writeFileSync(join(legacy, "package.json"), '{"name":"legacy","type":"module"}');
+  run(legacy, "pnpm", "add", "-D", "--ignore-scripts", "--save-exact", "vitest@3.2.6");
+  writeFileSync(
+    join(legacy, "vite.config.ts"),
+    'export default {resolve:{alias:{"~":process.cwd()+"/src"}}};',
+  );
+  writeFileSync(join(legacy, "src/value.ts"), "export const value=1;");
+  writeFileSync(
+    join(legacy, "src/value.test.ts"),
+    'import {test,expect} from "vitest";import {value} from "~/value";test("legacy",()=>expect(value).toBe(1));',
+  );
+  run(legacy, "pnpm", "exec", "vitest", "run");
+  execFileSync(process.execPath, [cli, "update", "-c", "vitest"], {
+    cwd: legacy,
+    stdio: "inherit",
+    env: { ...process.env, PNPM_CONFIG_IGNORE_SCRIPTS: "true" },
+  });
+  assert.equal(
+    JSON.parse(readFileSync(join(legacy, "package.json"))).devDependencies["@vitest/coverage-v8"],
+    "3.2.6",
+  );
+  run(legacy, "pnpm", "exec", "vitest", "run", "--coverage");
+  run(legacy, "git", "init", "-q");
+  mkdirSync(join(legacy, "dist"));
+  writeFileSync(join(legacy, "dist/manifest.json"), "{}");
+  writeFileSync(join(legacy, ".gitignore"), "dist/*\n!dist/manifest.json\n");
+  apply(legacy, "gitignore");
+  run(legacy, "git", "add", "dist/manifest.json");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

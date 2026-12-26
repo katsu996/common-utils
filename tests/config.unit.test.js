@@ -53,6 +53,14 @@ describe("config CLI", () => {
     expect(dependencies.updateCommandFn).not.toHaveBeenCalled();
   });
 
+  it("空の設定一覧ではコマンドを開始しない", async () => {
+    const cli = createProgram(dependencies).exitOverride();
+    await expect(cli.parseAsync(["node", "katsu-config", "--config", ", "])).rejects.toThrow(
+      "設定ファイルIDを指定してください",
+    );
+    expect(dependencies.initCommandFn).not.toHaveBeenCalled();
+  });
+
   it("コマンド未指定かつ package.json がある場合は update を実行する", async () => {
     dependencies.fsModule.existsSync.mockReturnValue(true);
     const cli = createProgram(dependencies);

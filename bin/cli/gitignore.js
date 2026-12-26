@@ -16,6 +16,15 @@ function updateGitignore(projectDir) {
       .filter((line) => line && !line.startsWith("#") && !existing.has(line));
     const result = { success: true, added, wasExisting: !!stat };
     if (!added.length) return { ...result, skipped: true };
+    // ディレクトリの除外は配下の否定パターンも無効にするため、競合を推測しない。
+    if (/^!/m.test(content)) {
+      return {
+        ...result,
+        added: [],
+        skipped: true,
+        warning: `否定パターンがあるため .gitignore への追記を保留しました。手動で確認してください: ${added.join(", ")}`,
+      };
+    }
     if (globalOptions.dryRun) return { ...result, dryRun: true };
     if (stat) {
       const separator = content && !content.endsWith("\n") ? "\n" : "";

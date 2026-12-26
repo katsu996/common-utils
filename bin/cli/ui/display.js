@@ -21,13 +21,15 @@ function showSuccessfulFiles(files, action) {
   for (const file of files) {
     const prefix = file.dryRun ? `${theme.warning("[DRY RUN]")} ` : "";
     console.log(`  ${prefix}${theme.success("✓")} ${file.file}`);
+    if (file.dryRun && file.added?.length) log.info(`追加予定: ${file.added.join(", ")}`);
   }
 }
 
 function showResults(results) {
   const successFiles = results.filter((r) => r.success && !r.skipped);
   for (const result of results.filter((r) => r.skipped)) {
-    log.info(`既存設定を保持: ${result.file}`);
+    if (result.warning) log.warning(result.warning);
+    else log.info(`既存設定を保持: ${result.file}`);
   }
   const updatedFiles = successFiles.filter((r) => r.wasExisting);
   const createdFiles = successFiles.filter((r) => !r.wasExisting);

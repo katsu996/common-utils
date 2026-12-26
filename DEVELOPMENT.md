@@ -12,7 +12,7 @@ pnpm test:package   # ビルド後に配布パッケージを検証（ネット�
 
 - 自動修正は `pnpm fix`、確認のみは `pnpm fix:check`。リポジトリの設定は `.oxlintrc.json` と `.oxfmtrc.json` です。Biome は利用者向けの選択肢です。
 - `pnpm type-check` は `tsconfig.json` と `tsconfig.configs.json` の両方を検査します。数学関数は CommonJS、Vite/Vitest の共有設定は `.mjs` と `.d.mts` で出力します。
-- `pnpm test:package` は一時ディレクトリに `pnpm pack` の成果物を導入し、CLI、Git 管理ファイルだけの再構築、共有設定の継承、React + TypeScript のビルドを検証します。
+- `pnpm test:package` は一時ディレクトリに `pnpm pack` の成果物を導入し、CLI、Git 管理ファイルだけの再構築、共有設定の継承、React + TypeScript のビルド、既存の Vitest 3 と Vite 設定の維持を検証します。型エラー、失敗する TSX テスト、`debugger` を意図的に混ぜ、各コマンドが正しい理由で失敗することも確認します。
 - `pnpm cli` は毎回リポジトリ内の `sandbox/` を削除して CLI を起動します。保存したいファイルは置かないでください。
 
 ## カバレッジ

@@ -11,7 +11,14 @@ const CONFIG_FILES = [
     label: "TypeScript設定 (tsconfig.json)",
     source: path.resolve(packageRoot, "tsconfig.base.json"),
     destination: "tsconfig.json",
+    contentModifier(content, _projectDir, vitestGlobals) {
+      const config = JSON.parse(content);
+      config.compilerOptions.types = ["node"];
+      if (vitestGlobals) config.compilerOptions.types.push("vitest/globals");
+      return `${JSON.stringify(config, null, 2)}\n`;
+    },
     dependencies: ["typescript", "@types/node"],
+    referenceScript: "tsc -b --noEmit",
     scripts: {
       "type-check": "tsc --noEmit",
     },
@@ -43,6 +50,7 @@ const CONFIG_FILES = [
     label: "OXC設定 (.oxlintrc.json)",
     source: path.resolve(packageRoot, "oxlint.base.json"),
     destination: ".oxlintrc.json",
+    alternatives: ["oxlint.config.ts"],
     dependencies: ["oxlint", "oxfmt"],
     scripts: {
       lint: "oxlint",

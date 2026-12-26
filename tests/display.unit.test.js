@@ -49,6 +49,17 @@ describe("display", () => {
     expect(logSpy).not.toHaveBeenCalled();
   });
 
+  it("保留の理由と追記予定のパターンを表示する", () => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+    display.showResults([
+      { success: true, skipped: true, warning: "保留" },
+      { success: true, file: ".gitignore", dryRun: true, added: ["dist", "coverage"] },
+    ]);
+    expect(warning).toHaveBeenCalledWith("保留");
+    expect(info).toHaveBeenCalledWith("追加予定: dist, coverage");
+  });
+
   it("インストールを省略した場合は開発開始前の依存導入を案内する", () => {
     setGlobalOptions({ skipInstall: true });
     const info = vi.spyOn(log, "info").mockImplementation(() => {});

@@ -47,7 +47,7 @@ function createInitCommand(dependencies = {}) {
       if (ignore) results.push({ ...ignore, file: ".gitignore" });
       let packageUpdateResult;
       if (results.every((result) => result.success)) {
-        const missing = collectDependenciesFn(selectedConfigs, pkg);
+        const missing = collectDependenciesFn(selectedConfigs, pkg, undefined, projectDir);
         await installDependenciesFn(projectDir, missing);
         packageUpdateResult = updatePackageJsonFn(projectDir, selectedConfigs);
         if (!packageUpdateResult.success) {
