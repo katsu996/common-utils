@@ -78,15 +78,16 @@ function createProjectService(dependencies = {}) {
   function applyConfigFiles(projectDir, selectedConfigs, existingIds) {
     const results = [];
     const normalConfigs = selectedConfigs.filter((id) => id !== "gitignore");
+    const replacing = globalOptionsRef.overwrite
+      ? normalConfigs.filter((id) => existingIds?.has(id))
+      : [];
     for (const configId of normalConfigs) {
       const configFile = configFiles.find((file) => file.id === configId);
       if (configFile) {
-        const result = applyConfigFileFn(
-          configFile,
-          projectDir,
-          !!existingIds?.has(configId) && !!globalOptionsRef.overwrite,
-          normalConfigs,
-        );
+        const result = applyConfigFileFn(configFile, projectDir, replacing.includes(configId), {
+          selected: normalConfigs,
+          replacing,
+        });
         results.push(existingIds ? { ...result, wasExisting: existingIds.has(configId) } : result);
       }
     }

@@ -118,6 +118,20 @@ describe("katsu-config CLI", () => {
     expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc --noEmit");
   });
 
+  it.each(["typescript,vitest,vite", "vite,vitest,typescript"])(
+    "上書き時の ID 順にかかわらずプレビューと実際の生成結果が一致する: %s",
+    (ids) => {
+      fs.writeFileSync(file("vite.config.ts"), "export default { plugins: [] }");
+      const args = ["update", "-c", ids, "--overwrite", "--skip-install"];
+      expect(run(...args, "--dry-run").stdout).toMatch(
+        /作成されるファイル:[\s\S]*vitest\.config\.ts/,
+      );
+      expect(run(...args).status).toBe(0);
+      expect(fs.existsSync(file("vitest.config.ts"))).toBe(true);
+      expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
+    },
+  );
+
   it("既存設定と新規設定のスクリプトを補完する", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");
     const { status, stdout } = run(

@@ -193,6 +193,7 @@ describe("Math utilities", () => {
       expect(roundTo(-5e-324, 323)).toBe(-0);
       expect(roundTo(5e-324, 323)).toBe(1e-323);
       expect(roundTo(-1, Number.MIN_SAFE_INTEGER)).toBe(-0);
+      expect(roundTo(1, Number.MIN_SAFE_INTEGER)).toBe(0);
       expect(roundTo(1, Number.MAX_SAFE_INTEGER)).toBe(1);
     });
 

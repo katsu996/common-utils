@@ -47,10 +47,11 @@ function existingDestination(file, projectDir) {
   );
 }
 
-function customConfig(id, projectDir) {
+function customConfig(id, projectDir, replacing) {
   const file = CONFIG_FILES.find((entry) => entry.id === id);
   const name = existingDestination(file, projectDir);
-  if (!name) return;
+  // 選択順や dry-run によらず、同名設定の置換後を基準にする。
+  if (!name || (name === file.destination && replacing.includes(id))) return;
   const config = path.join(projectDir, name);
   if (
     !fs.lstatSync(config).isFile() ||
@@ -66,7 +67,12 @@ function checkConfigFileStatus() {
   });
 }
 
-function applyConfigFile(file, projectDir = process.cwd(), overwrite = false, selected = []) {
+function applyConfigFile(
+  file,
+  projectDir = process.cwd(),
+  overwrite = false,
+  { selected = [], replacing = [] } = {},
+) {
   const { source, destination, contentModifier } = file;
   const fullDestination = path.join(projectDir, destination);
 
@@ -90,7 +96,7 @@ function applyConfigFile(file, projectDir = process.cwd(), overwrite = false, se
     }
     // 独立した Vitest 設定は Vite のプラグインや test 設定を隠してしまう。
     if (file.id === "vitest" && !existing) {
-      const name = customConfig("vite", projectDir);
+      const name = customConfig("vite", projectDir, replacing);
       if (name) {
         return {
           success: true,
@@ -105,8 +111,12 @@ function applyConfigFile(file, projectDir = process.cwd(), overwrite = false, se
       const vitestGlobals =
         file.id === "typescript" &&
         selected.includes("vitest") &&
-        !customConfig("vite", projectDir) &&
-        !customConfig("vitest", projectDir);
+        !customConfig("vitest", projectDir, replacing) &&
+        (existingDestination(
+          CONFIG_FILES.find((entry) => entry.id === "vitest"),
+          projectDir,
+        ) ||
+          !customConfig("vite", projectDir, replacing));
       content = contentModifier(content, projectDir, vitestGlobals);
     }
 

@@ -161,6 +161,24 @@ describe("project service", () => {
     ]);
   });
 
+  it("上書きは update で選択した既存設定に限り、全ファイルに置換予定を渡す", () => {
+    dependencies.globalOptionsRef.overwrite = true;
+    dependencies.configFiles.push({ id: "vite", filename: "vite.config.ts" });
+    const service = createProjectService(dependencies);
+    const selected = ["typescript", "vite"];
+    service.applyConfigFiles("/workspace/app", selected, new Set(["vite", "biome"]));
+    const plan = { selected, replacing: ["vite"] };
+    expect(dependencies.applyConfigFileFn.mock.calls.map((args) => args.slice(2))).toEqual([
+      [false, plan],
+      [true, plan],
+    ]);
+    service.applyConfigFiles("/workspace/app", ["vite"]);
+    expect(dependencies.applyConfigFileFn.mock.lastCall.slice(2)).toEqual([
+      false,
+      { selected: ["vite"], replacing: [] },
+    ]);
+  });
+
   it("gitignore と未知の設定 ID を除外して既知の設定のみ適用する", () => {
     const service = createProjectService(dependencies);
 
@@ -174,7 +192,7 @@ describe("project service", () => {
       { id: "typescript", filename: "tsconfig.json" },
       "/workspace/app",
       false,
-      ["typescript", "not-found"],
+      { selected: ["typescript", "not-found"], replacing: [] },
     );
     expect(results).toEqual([{ success: true, file: "tsconfig.json" }]);
   });

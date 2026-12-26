@@ -93,7 +93,9 @@ describe("config files", () => {
     [["vitest"], ["node", "vitest/globals"]],
   ])("生成する型定義は選択した設定に合わせる: %j", (selected, types) => {
     const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
-    expect(configFiles.applyConfigFile(ts, temporaryDirectory, false, selected).success).toBe(true);
+    expect(configFiles.applyConfigFile(ts, temporaryDirectory, false, { selected }).success).toBe(
+      true,
+    );
     expect(
       JSON.parse(fs.readFileSync(path.join(temporaryDirectory, ts.destination))).compilerOptions
         .types,
@@ -112,11 +114,42 @@ describe("config files", () => {
     });
     expect(fs.existsSync(path.join(temporaryDirectory, vitest.destination))).toBe(false);
     const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
-    configFiles.applyConfigFile(ts, temporaryDirectory, false, ["typescript", "vitest"]);
+    configFiles.applyConfigFile(ts, temporaryDirectory, false, {
+      selected: ["typescript", "vitest"],
+    });
     expect(
       JSON.parse(fs.readFileSync(path.join(temporaryDirectory, ts.destination))).compilerOptions
         .types,
     ).toEqual(["node"]);
+  });
+
+  it("CLI 生成済みの Vitest 設定が有効ならグローバル型を含める", () => {
+    const vitest = configFiles.CONFIG_FILES.find((file) => file.id === "vitest");
+    const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
+    configFiles.applyConfigFile(vitest, temporaryDirectory);
+    fs.writeFileSync(path.join(temporaryDirectory, "vite.config.ts"), "export default {}");
+    configFiles.applyConfigFile(ts, temporaryDirectory, false, {
+      selected: ["vitest", "typescript"],
+    });
+    expect(
+      JSON.parse(fs.readFileSync(path.join(temporaryDirectory, ts.destination))).compilerOptions
+        .types,
+    ).toContain("vitest/globals");
+  });
+
+  it("同名の Vite 設定の置換予定をプレビューに反映し、別拡張子なら維持する", () => {
+    const vitest = configFiles.CONFIG_FILES.find((file) => file.id === "vitest");
+    const source = path.join(temporaryDirectory, "vite.config.ts");
+    fs.writeFileSync(source, "export default { plugins: [] }");
+    setGlobalOptions({ dryRun: true });
+    const preview = () =>
+      configFiles.applyConfigFile(vitest, temporaryDirectory, false, {
+        selected: ["vitest", "vite"],
+        replacing: ["vite"],
+      });
+    expect(preview()).toMatchObject({ wouldCreate: true });
+    fs.renameSync(source, path.join(temporaryDirectory, "vite.config.mts"));
+    expect(preview()).toMatchObject({ skipped: true });
   });
 
   it("oxlint.config.ts があれば --overwrite でも競合する設定を追加しない", () => {
@@ -262,6 +295,8 @@ describe("config files", () => {
     expect(() => collect({ vitest: "^3" })).toThrow("pnpm install");
     const dir = path.join(temporaryDirectory, "node_modules/vitest");
     fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), '{"version":"invalid"}');
+    expect(() => collect({ vitest: "^3" })).toThrow("pnpm install");
     fs.writeFileSync(path.join(dir, "package.json"), '{"version":"3.2.6"}');
     expect(collect({ vitest: "^3" })).toEqual(["@vitest/coverage-v8@3.2.6"]);
     expect(collect({ "@vitest/coverage-v8": "4.1.12" })).toEqual(["vitest@4.1.12"]);
@@ -280,6 +315,12 @@ describe("config files", () => {
       });
     expect(scripts("5.6.3")["type-check"]).toBe("tsc -b --noEmit");
     expect(scripts("5.5.4")).not.toHaveProperty("type-check");
+    expect(
+      configFiles.collectScripts(["typescript"], temporaryDirectory, {
+        dependencies: { typescript: "5.4.5" },
+        scripts: { "type-check": "custom" },
+      }),
+    ).toEqual({});
   });
 
   it("バージョン不明の依存関係はエラーとして報告する", () => {
