@@ -81,7 +81,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.11",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.12",
     "@vitest/coverage-v8": "4.1.12",
     "oxfmt": "0.67.0",
     "oxlint": "1.80.0",
