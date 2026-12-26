@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { setGlobalOptions } = require("../bin/cli/utils/global-options");
 const display = require("../bin/cli/ui/display");
+const { log } = require("@clack/prompts");
 
 describe("display", () => {
   let logSpy;
@@ -37,6 +38,23 @@ describe("display", () => {
     expect(logSpy.mock.calls.flat().join("\n")).toMatch(
       /existing\.json[\s\S]*new\.json[\s\S]*failed\.json: write failed/,
     );
+  });
+
+  it("保持した設定は作成・更新の一覧に含めない", () => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    display.showResults([
+      { success: true, skipped: true, file: "tsconfig.json", wasExisting: true },
+    ]);
+    expect(info).toHaveBeenCalledWith("既存設定を保持: tsconfig.json");
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it("インストールを省略した場合は開発開始前の依存導入を案内する", () => {
+    setGlobalOptions({ skipInstall: true });
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    display.showCompletionMessage("demo");
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("依存関係を導入してから"));
+    expect(logSpy.mock.calls.flat().join("\n")).not.toContain("pnpm dev");
   });
 
   it("dry-run の結果とプロジェクト結果を表示する", () => {

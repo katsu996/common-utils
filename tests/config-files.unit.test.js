@@ -75,6 +75,41 @@ describe("config files", () => {
     expect(fs.existsSync(path.join(temporaryDirectory, "preview.txt"))).toBe(false);
   });
 
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["dist/\n", true],
+  ])("Biome は空でない .gitignore だけを利用する: %j", (ignore, enabled) => {
+    if (ignore !== undefined) fs.writeFileSync(path.join(temporaryDirectory, ".gitignore"), ignore);
+    const biome = configFiles.CONFIG_FILES.find((file) => file.id === "biome");
+    expect(configFiles.applyConfigFile(biome, temporaryDirectory).success).toBe(true);
+    expect(fs.readFileSync(path.join(temporaryDirectory, "biome.jsonc"), "utf8")).toContain(
+      `"useIgnoreFile": ${enabled}`,
+    );
+  });
+
+  it("上書き指定でも別拡張子の Vite 設定を保持し、設定を二重に作らない", () => {
+    const vite = configFiles.CONFIG_FILES.find((file) => file.id === "vite");
+    const existing = path.join(temporaryDirectory, "vite.config.mts");
+    fs.writeFileSync(existing, "export default { plugins: [] }");
+    expect(configFiles.applyConfigFile(vite, temporaryDirectory, true)).toMatchObject({
+      success: true,
+      skipped: true,
+      file: "vite.config.mts",
+    });
+    expect(fs.readFileSync(existing, "utf8")).toBe("export default { plugins: [] }");
+    expect(fs.existsSync(path.join(temporaryDirectory, vite.destination))).toBe(false);
+  });
+
+  it("上書き指定でも設定ファイルと同名のディレクトリは拒否する", () => {
+    const ts = configFiles.CONFIG_FILES.find((file) => file.id === "typescript");
+    fs.mkdirSync(path.join(temporaryDirectory, ts.destination));
+    expect(configFiles.applyConfigFile(ts, temporaryDirectory, true)).toMatchObject({
+      success: false,
+      error: expect.stringContaining("通常ファイルではありません"),
+    });
+  });
+
   it("設定ファイルの source 不備を失敗結果として返す", () => {
     expect(
       configFiles.applyConfigFile({ id: "test", destination: "missing.txt" }, temporaryDirectory),
