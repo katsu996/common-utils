@@ -37,12 +37,12 @@ export default mergeConfig(
 ```typescript
 resolve: {
   alias: {
-    "@": resolve(__dirname, "src"),
+    "@": resolve(process.cwd(), "src"),
   },
 }
 ```
 
-`@/` で `src/` ディレクトリを参照できます。
+プロジェクトルートから Vite を起動すると、`@/` でそのプロジェクトの `src/` を参照できます。別の作業ディレクトリから起動するときは `resolve.alias` を上書きしてください。
 
 ## プロジェクト設定例
 

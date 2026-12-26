@@ -1,6 +1,6 @@
-import { defineConfig } from "vitest/config";
+import type { ViteUserConfig } from "vitest/config";
 
-export default defineConfig({
+export default {
   test: {
     globals: true,
     environment: "node",
@@ -8,7 +8,6 @@ export default defineConfig({
     exclude: ["node_modules", "dist", "build"],
     coverage: {
       provider: "v8",
-      all: true,
       include: ["src/**/*.{js,ts}", "bin/**/*.{js,ts}"],
       exclude: ["node_modules/", "dist/", "build/", "**/*.d.ts", "**/*.config.*", "**/coverage/**"],
       reporter: ["text", "html", "lcov", "json-summary"],
@@ -16,4 +15,4 @@ export default defineConfig({
       reportOnFailure: true,
     },
   },
-});
+} satisfies ViteUserConfig;

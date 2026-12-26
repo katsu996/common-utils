@@ -7,17 +7,28 @@ const { log } = require("@clack/prompts");
 const { collectScripts } = require("./config-files");
 const { globalOptions } = require("./utils/global-options");
 
-function hasPackageJson() {
-  return fs.existsSync(path.join(process.cwd(), "package.json"));
-}
-
-function getProjectName() {
+function readPackageJson(projectDir) {
+  const file = path.join(projectDir, "package.json");
   try {
-    const packageJsonPath = path.join(process.cwd(), "package.json");
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
-    return packageJson.name || "unknown-project";
-  } catch {
-    return "unknown-project";
+    if (!fs.lstatSync(file).isFile()) throw new Error("通常ファイルではありません");
+    const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+    const isObject = (value) =>
+      value !== null && typeof value === "object" && !Array.isArray(value);
+    if (!isObject(pkg)) throw new Error("オブジェクトが必要です");
+    for (const key of [
+      "scripts",
+      "dependencies",
+      "devDependencies",
+      "optionalDependencies",
+      "peerDependencies",
+    ]) {
+      if (key in pkg && !isObject(pkg[key])) {
+        throw new Error(`不正な形式です (${key})`);
+      }
+    }
+    return pkg;
+  } catch (error) {
+    throw new Error(`${file}: ${error.message}`, { cause: error });
   }
 }
 
@@ -28,7 +39,8 @@ function validateProjectName(value) {
   if (value.length > 255) {
     return "プロジェクト名は255文字以内で入力してください";
   }
-  if (!/^[a-zA-Z0-9-_]+$/.test(value)) {
+  if (value.startsWith("-")) return "プロジェクト名の先頭にハイフンは使用できません";
+  if (!/^[a-zA-Z0-9_-]+$/.test(value)) {
     return "プロジェクト名は英数字とハイフン、アンダースコアのみ使用可能です";
   }
   return undefined;
@@ -39,6 +51,7 @@ function mergeScripts(packageJson, selectedScripts) {
   const skipped = {};
 
   for (const [name, command] of Object.entries(selectedScripts)) {
+    packageJson.scripts ??= {};
     const existing = packageJson.scripts[name];
     if (existing !== undefined && existing !== command) {
       skipped[name] = existing;
@@ -64,12 +77,14 @@ function updatePackageJson(projectDir, selectedConfigs) {
 
 function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
   try {
-    const packageJsonPath = path.join(isNew ? projectDir : process.cwd(), "package.json");
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+    const dir = isNew ? projectDir : process.cwd();
+    const packageJsonPath = path.join(dir, "package.json");
+    const packageJson = isNew && globalOptions.dryRun ? {} : readPackageJson(dir);
+    const before = JSON.stringify(packageJson);
 
-    packageJson.scripts ||= {};
     const { scripts, skipped } = mergeScripts(packageJson, collectScripts(selectedConfigs));
-    if (isNew) packageJson.type = "module";
+    if (isNew) packageJson.type ??= "module";
+    if (JSON.stringify(packageJson) === before) return { success: true, scripts, skipped };
     const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
 
     if (globalOptions.dryRun) {
@@ -77,7 +92,7 @@ function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
       return { success: true, scripts, skipped, dryRun: true };
     }
 
-    fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2));
+    fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
     log.success(`package.jsonに${changes}を追加しました`);
 
     return { success: true, scripts, skipped };
@@ -87,8 +102,7 @@ function applyPackageScripts(selectedConfigs, { isNew, projectDir }) {
 }
 
 module.exports = {
-  hasPackageJson,
-  getProjectName,
+  readPackageJson,
   validateProjectName,
   updatePackageJsonExisting,
   updatePackageJson,

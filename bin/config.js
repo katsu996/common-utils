@@ -32,6 +32,7 @@ function createProgram(dependencies = {}) {
     .option("-c, --config <ids>", "設定ファイルIDをカンマ区切りで指定")
     .option("-n, --dry-run", "変更を実行せずプレビュー")
     .option("--skip-install", "依存関係のインストールをスキップ")
+    .option("--overwrite", "update で選択した既存設定を上書き（.gitignore は追記のみ）")
     .hook("preAction", (thisCommand) => {
       const opts = thisCommand.optsWithGlobals();
       const configIds = opts.config
@@ -41,7 +42,8 @@ function createProgram(dependencies = {}) {
             .filter(Boolean)
         : null;
       setGlobalOptionsFn({
-        config: configIds,
+        config: configIds && [...new Set(configIds)],
+        overwrite: !!opts.overwrite,
         dryRun: opts.dryRun || false,
         skipInstall: opts.skipInstall || false,
       });

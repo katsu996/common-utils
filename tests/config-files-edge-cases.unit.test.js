@@ -53,35 +53,18 @@ describe("config files edge cases", () => {
     ).toMatchObject({ exists: true });
   });
 
-  it("改行のない gitignore と後続セクションに安全にパターンを追加する", () => {
+  it("末尾改行のない gitignore に生成物を追記する", () => {
     const temporaryDirectory = createTempDirectory();
     const gitignorePath = path.join(temporaryDirectory, ".gitignore");
     fs.writeFileSync(gitignorePath, "node_modules");
 
-    expect(configFiles.updateGitignore(temporaryDirectory, ["typescript"])).toMatchObject({
-      success: true,
-      added: ["tsconfig.json"],
-    });
-    expect(fs.readFileSync(gitignorePath, "utf8")).toContain(
-      "node_modules\n\n# 設定ファイル\ntsconfig.json\n",
-    );
-
-    fs.writeFileSync(
-      gitignorePath,
-      "# 設定ファイル\ntsconfig.json\n# 別セクション\nnode_modules\n",
-    );
-    expect(configFiles.updateGitignore(temporaryDirectory, ["vitest"])).toMatchObject({
-      success: true,
-      added: ["vitest.config.ts"],
-    });
-    const updated = fs.readFileSync(gitignorePath, "utf8");
-    expect(updated.indexOf("vitest.config.ts")).toBeLessThan(updated.indexOf("# 別セクション"));
+    expect(configFiles.updateGitignore(temporaryDirectory).success).toBe(true);
+    expect(fs.readFileSync(gitignorePath, "utf8")).toMatch(/^node_modules\n\.DS_Store/);
   });
 
-  it("gitignore テンプレート読み込み失敗時も空の内容から更新する", () => {
+  it("gitignore テンプレート読み込み失敗時は書き込まずエラーを返す", () => {
     const temporaryDirectory = createTempDirectory();
     const originalReadFileSync = fs.readFileSync;
-    const warningSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(fs, "readFileSync").mockImplementation((filePath, ...args) => {
       if (String(filePath).endsWith(".gitignore.template")) {
         throw new Error("template unavailable");
@@ -89,13 +72,10 @@ describe("config files edge cases", () => {
       return originalReadFileSync.call(fs, filePath, ...args);
     });
 
-    expect(configFiles.updateGitignore(temporaryDirectory, ["typescript"])).toMatchObject({
-      success: true,
-      added: ["tsconfig.json"],
+    expect(configFiles.updateGitignore(temporaryDirectory)).toMatchObject({
+      success: false,
+      error: "template unavailable",
     });
-    expect(fs.readFileSync(path.join(temporaryDirectory, ".gitignore"), "utf8")).toContain(
-      "tsconfig.json",
-    );
-    expect(warningSpy).toHaveBeenCalledOnce();
+    expect(fs.existsSync(path.join(temporaryDirectory, ".gitignore"))).toBe(false);
   });
 });

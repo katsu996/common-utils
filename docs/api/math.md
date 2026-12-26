@@ -96,7 +96,7 @@ clamp(3, 0, 5); // 3
 
 ### roundTo
 
-数値を指定した小数点以下の桁数に丸めます。
+数値の十進表記を基準に、指定した小数点以下の桁数に丸めます。中間値は `Math.round` と同様に正の無限大側へ丸めます（偶数丸めではありません）。負の桁数は整数部を丸め、安全な整数でない桁数は `RangeError` になります。戻り値は JavaScript の `number` です。
 
 ```typescript
 function roundTo(value: number, decimals: number): number;
@@ -109,5 +109,7 @@ import { roundTo } from "@katsu996/common-utils";
 
 roundTo(3.14159, 2); // 3.14
 roundTo(3.14159, 0); // 3
-roundTo(1.005, 2); // 1.01（銀行丸め）
+roundTo(1.005, 2); // 1.01
+roundTo(-1.005, 2); // -1
+roundTo(125, -1); // 130
 ```

@@ -172,6 +172,16 @@ describe("Math utilities", () => {
       expect(roundTo(2.555, 2)).toBe(2.56);
     });
 
+    it("rounds decimal ties towards positive infinity, including exponent notation", () => {
+      expect(roundTo(1.005, 2)).toBe(1.01);
+      expect(roundTo(-1.005, 2)).toBe(-1);
+      expect(roundTo(1.25e-7, 8)).toBe(1.3e-7);
+      expect(roundTo(125, -1)).toBe(130);
+      expect(roundTo(-0.01, 1)).toBe(-0);
+      expect(roundTo(1e308, 2)).toBe(1e308);
+      expect(() => roundTo(1, 1.5)).toThrow(RangeError);
+    });
+
     it("should handle integer values", () => {
       expect(roundTo(42, 0)).toBe(42);
       expect(roundTo(42, 2)).toBe(42);

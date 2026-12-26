@@ -41,18 +41,24 @@ function createInitCommand(dependencies = {}) {
       if (!selectedConfigs) return;
 
       const projectDir = pathModule.join(processRef.cwd(), projectName);
-      await createViteProjectFn(projectName);
+      const pkg = await createViteProjectFn(projectName);
+      const ignore = selectedConfigs.includes("gitignore") && updateGitignoreFn(projectDir);
       const results = applyConfigFilesFn(projectDir, selectedConfigs);
-      const gitignoreResult = updateGitignoreFn(projectDir, selectedConfigs);
-      if (!gitignoreResult.success) {
-        consoleRef.error(`${themeModule.error(".gitignore更新エラー:")} ${gitignoreResult.error}`);
+      if (ignore) results.push({ ...ignore, file: ".gitignore" });
+      let packageUpdateResult;
+      if (results.every((result) => result.success)) {
+        const missing = collectDependenciesFn(selectedConfigs, pkg);
+        await installDependenciesFn(projectDir, missing);
+        packageUpdateResult = updatePackageJsonFn(projectDir, selectedConfigs);
+        if (!packageUpdateResult.success) {
+          consoleRef.error(
+            `${themeModule.error("package.json更新エラー:")} ${packageUpdateResult.error}`,
+          );
+        }
       }
-
-      const dependenciesToInstall = collectDependenciesFn(selectedConfigs);
-      await installDependenciesFn(projectDir, dependenciesToInstall);
-      const packageUpdateResult = updatePackageJsonFn(projectDir, selectedConfigs);
       showProjectResultsFn(projectDir, results, packageUpdateResult);
-      const hasFailure = !gitignoreResult.success || results.some((result) => !result.success);
+      const hasFailure = !packageUpdateResult?.success;
+      if (hasFailure) processRef.exitCode = 1;
       if (!globalOptionsRef.dryRun && !hasFailure) {
         showCompletionMessageFn(projectName);
       }

@@ -56,7 +56,7 @@ describe("katsu-config CLI", () => {
       "typescript,oxc,mise,vite,vitest,gitignore",
       [
         "tsconfig.json",
-        "oxlint.json",
+        ".oxlintrc.json",
         "mise.toml",
         "vite.config.ts",
         "vitest.config.ts",
@@ -70,9 +70,46 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["package.json", ...files].sort());
   });
 
-  it("既存設定を更新し、新規設定のスクリプトだけを追加する", () => {
+  it("更新先が不正な場合は書き込み前に中止する", () => {
+    fs.writeFileSync(file("package.json"), "{");
+    const result = run("update", "-c", "typescript", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("package.json");
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
+  it("設定を書き込めないときは完了を表示せず失敗する", () => {
+    fs.mkdirSync(file("tsconfig.json"));
+    const result = run("update", "-c", "typescript", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("設定が完了しました");
+  });
+
+  it("インストール失敗後の再実行でも不足分を導入する", () => {
+    const args = [cli, "update", "-c", "typescript"];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = spawnSync(process.execPath, args, {
+        cwd: dir,
+        env: { ...process.env, PATH: "" },
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("pnpm");
+      expect(fs.existsSync(file("tsconfig.json"))).toBe(true);
+    }
+    expect(run("update", "-c", "typescript", "--skip-install").status).toBe(0);
+    expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc --noEmit");
+  });
+
+  it("既存設定と新規設定のスクリプトを補完する", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");
-    const { status, stdout } = run("update", "-c", "typescript,vitest", "--skip-install");
+    const { status, stdout } = run(
+      "update",
+      "-c",
+      "typescript,vitest",
+      "--skip-install",
+      "--overwrite",
+    );
     expect(status).toBe(0);
     expect(stdout).toMatch(
       /更新されたファイル:[\s\S]*tsconfig\.json[\s\S]*作成されたファイル:[\s\S]*vitest\.config\.ts/,
@@ -83,7 +120,7 @@ describe("katsu-config CLI", () => {
     expect(fs.existsSync(file("vitest.config.ts"))).toBe(true);
     const pkg = JSON.parse(read("package.json"));
     expect(pkg.scripts.test).toBe("vitest");
-    expect(pkg.scripts).not.toHaveProperty("type-check");
+    expect(pkg.scripts["type-check"]).toBe("tsc --noEmit");
     expect(pkg).not.toHaveProperty("type");
   });
 
@@ -107,6 +144,26 @@ describe("katsu-config CLI", () => {
     expect(read("package.json")).toBe(before);
   });
 
+  it("テンプレート設定と依存のバージョンを維持し、不足分のみプレビューする", () => {
+    const tsconfig = '{"references":[{"path":"./tsconfig.app.json"}]}';
+    fs.writeFileSync(file("tsconfig.json"), tsconfig);
+    fs.writeFileSync(file("vite.config.mts"), "export default { plugins: [] }");
+    fs.writeFileSync(
+      file("package.json"),
+      JSON.stringify({
+        devDependencies: { typescript: "^5.9.0" },
+        dependencies: { vite: "workspace:*" },
+      }),
+    );
+    const preview = run("update", "-c", "typescript,vite", "--dry-run");
+    expect(preview.stdout).toContain("@types/node@");
+    expect(preview.stdout).not.toMatch(/typescript@|vite@/);
+    expect(run("update", "-c", "typescript,vite", "--skip-install").status).toBe(0);
+    expect(read("tsconfig.json")).toBe(tsconfig);
+    expect(fs.existsSync(file("vite.config.ts"))).toBe(false);
+    expect(JSON.parse(read("package.json")).devDependencies.typescript).toBe("^5.9.0");
+  });
+
   it("gitignore 未選択時は既存の内容を保持する", () => {
     fs.writeFileSync(file(".gitignore"), "node_modules/\n");
     expect(run("-c", "typescript", "--skip-install").status).toBe(0);
@@ -114,21 +171,15 @@ describe("katsu-config CLI", () => {
   });
 
   it.each([undefined, "node_modules/\n", "node_modules/\n# 設定ファイル\ntsconfig.json\n"])(
-    "gitignore 選択時は不足する設定だけを追加する: %j",
+    "gitignore 選択時は設定を除外せず、ユーザーの追記を維持する: %j",
     (original) => {
       if (original) fs.writeFileSync(file(".gitignore"), original);
       expect(run("-c", "typescript,biome,vitest,gitignore", "--skip-install").status).toBe(0);
       const content = read(".gitignore");
       if (original) expect(content.startsWith(original)).toBe(true);
-      const lines = content.split("\n");
-      for (const pattern of [
-        "# 設定ファイル",
-        "tsconfig.json",
-        "biome.jsonc",
-        "vitest.config.ts",
-      ]) {
-        expect(lines.filter((line) => line === pattern)).toHaveLength(1);
-      }
+      const added = content.slice(original?.length ?? 0);
+      expect(added).toContain("coverage");
+      expect(added).not.toMatch(/tsconfig.json|biome.jsonc|vitest.config.ts/);
     },
   );
 });

@@ -20,6 +20,7 @@ function createDependencies(overrides = {}) {
     showAvailableCommandsFn: vi.fn(),
     getExistingProjectConfigSelectionFn: vi.fn().mockResolvedValue(["typescript", "gitignore"]),
     installDependenciesFn: vi.fn().mockResolvedValue(undefined),
+    readPackageJsonFn: vi.fn().mockReturnValue({}),
     checkConfigFileStatusFn: vi.fn().mockReturnValue([{ id: "typescript", exists: false }]),
     applyConfigFilesFn: vi
       .fn()
@@ -77,8 +78,8 @@ describe("updateCommand", () => {
       ["typescript"],
       new Set(),
     );
-    expect(dependencies.updateGitignoreFn).toHaveBeenCalledWith("/workspace", ["typescript"]);
-    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"]);
+    expect(dependencies.updateGitignoreFn).toHaveBeenCalledWith("/workspace");
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript"], {});
     expect(dependencies.installDependenciesFn).toHaveBeenCalledWith("/workspace", [
       "typescript",
       "@types/node",
@@ -87,12 +88,12 @@ describe("updateCommand", () => {
     expect(dependencies.showAvailableCommandsFn).toHaveBeenCalledOnce();
     expect(dependencies.showResultsFn).toHaveBeenCalledWith([
       { success: true, file: "tsconfig.json", wasExisting: false },
-      { success: true, file: ".gitignore", wasExisting: true },
+      { success: true, file: ".gitignore", wasExisting: false },
     ]);
     expect(dependencies.outroFn).toHaveBeenCalledWith("設定が完了しました!");
   });
 
-  it("既存と新規が混在する場合は新規分だけ依存関係とスクリプトを追加する", async () => {
+  it("既存と新規の両方で不足する依存関係とスクリプトを補う", async () => {
     dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript", "vitest"]);
     dependencies.checkConfigFileStatusFn.mockReturnValue([
       { id: "typescript", exists: true },
@@ -100,19 +101,20 @@ describe("updateCommand", () => {
     ]);
     await createUpdateCommand(dependencies)();
 
-    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["vitest"]);
-    expect(dependencies.updatePackageJsonExistingFn).toHaveBeenCalledWith(["vitest"]);
+    expect(dependencies.collectDependenciesFn).toHaveBeenCalledWith(["typescript", "vitest"], {});
+    expect(dependencies.updatePackageJsonExistingFn).toHaveBeenCalledWith(["typescript", "vitest"]);
     expect(dependencies.updateGitignoreFn).not.toHaveBeenCalled();
   });
 
-  it("既存の設定だけを選択した場合は依存関係を再導入しない", async () => {
+  it("依存関係が揃っていればスクリプトだけを補う", async () => {
+    dependencies.collectDependenciesFn.mockReturnValue([]);
     dependencies.getExistingProjectConfigSelectionFn.mockResolvedValue(["typescript"]);
     dependencies.checkConfigFileStatusFn.mockReturnValue([{ id: "typescript", exists: true }]);
 
     await createUpdateCommand(dependencies)();
 
     expect(dependencies.installDependenciesFn).not.toHaveBeenCalled();
-    expect(dependencies.updatePackageJsonExistingFn).not.toHaveBeenCalled();
+    expect(dependencies.updatePackageJsonExistingFn).toHaveBeenCalledWith(["typescript"]);
     expect(dependencies.applyConfigFilesFn).toHaveBeenCalledWith(
       "/workspace",
       ["typescript"],
@@ -135,9 +137,10 @@ describe("updateCommand", () => {
         success: false,
         file: ".gitignore",
         error: "write failed",
-        wasExisting: true,
+        wasExisting: false,
       },
     ]);
+    expect(dependencies.processRef.exitCode).toBe(1);
   });
 
   it("dry-run では注意メッセージを表示する", async () => {
@@ -149,6 +152,18 @@ describe("updateCommand", () => {
     expect(dependencies.logRef.success).toHaveBeenCalledWith(
       "[DRY RUN] 実際には変更は行われませんでした",
     );
+  });
+
+  it("package.json の書き込み失敗をエラーとして扱う", async () => {
+    dependencies.updatePackageJsonExistingFn.mockReturnValue({
+      success: false,
+      error: "write failed",
+    });
+    await createUpdateCommand(dependencies)();
+    expect(dependencies.handleErrorFn).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "package.json: write failed" }),
+    );
+    expect(dependencies.outroFn).not.toHaveBeenCalled();
   });
 
   it("更新中の例外を handleError に委譲する", async () => {

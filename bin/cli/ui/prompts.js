@@ -46,24 +46,33 @@ function createPrompts(dependencies = {}) {
     const linter = await selectFn({
       message: "使用するLinter, Formatterを選択してください",
       options: [
-        { value: "oxc", label: "OXC設定 (oxlint.json)" },
+        { value: "oxc", label: "OXC設定 (.oxlintrc.json)" },
         { value: "biome", label: "Biome設定 (biome.jsonc)" },
-        { value: null, label: "使用しない" },
+        { value: "none", label: "使用しない" },
       ],
-      initialValue: existingLinter?.id || "oxc",
+      initialValue: existingLinter?.id ?? (fileStatus ? "none" : "oxc"),
     });
     if (cancelled(linter) || linter === undefined) return null;
 
+    const useLinter = linter && linter !== "none";
     const otherConfigs = configFiles.filter((file) => !isLinter(file));
     const message = fileStatus
       ? "更新・追加する設定ファイルを選択してください"
       : "適用する設定ファイルを選択してください（複数選択可）";
     const selected = await multiselectFn({
       message: `${message}\n${themeModule.muted("Spaceキーで選択/選択解除、Enterキーで確定")}`,
+      required: !useLinter,
       options: otherConfigs.map(({ id, label }) => ({
         value: id,
         label: fileStatus
-          ? label.replace("設定", existing.has(id) ? "設定を更新" : "設定を追加")
+          ? label.replace(
+              "設定",
+              existing.has(id)
+                ? id === "gitignore" || globalOptionsRef.overwrite
+                  ? "設定を更新"
+                  : "設定を保持"
+                : "設定を追加",
+            )
           : label,
       })),
       initialValues: otherConfigs
@@ -71,7 +80,7 @@ function createPrompts(dependencies = {}) {
         .map(({ id }) => id),
     });
     if (cancelled(selected)) return null;
-    return linter ? [...selected, linter] : selected;
+    return useLinter ? [...selected, linter] : selected;
   }
 
   return {

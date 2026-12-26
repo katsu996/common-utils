@@ -1,29 +1,10 @@
-const { intro, outro, log } = require("@clack/prompts");
+const { intro, log } = require("@clack/prompts");
 const { theme } = require("./theme");
-const { CONFIG_FILES, packageRoot } = require("../config-files-data");
+const { CONFIG_FILES } = require("../config-files-data");
 const { globalOptions } = require("../utils/global-options");
-
-function getPackageVersion() {
-  try {
-    const packageJsonPath = require("path").join(packageRoot, "package.json");
-    const packageJson = JSON.parse(require("fs").readFileSync(packageJsonPath, "utf8"));
-    return packageJson.version;
-  } catch {
-    return "unknown";
-  }
-}
 
 function showIntro() {
   intro(theme.title("@katsu996/common-utils 設定ツール"));
-}
-
-function showOutro(message) {
-  outro(message);
-}
-
-function showProjectInfo(currentDir, packageStatus) {
-  log.info(`現在のディレクトリ: ${theme.path(currentDir)}`);
-  log.info(`package.json: ${packageStatus}`);
 }
 
 function showConfigFileStatus(fileStatus) {
@@ -44,7 +25,10 @@ function showSuccessfulFiles(files, action) {
 }
 
 function showResults(results) {
-  const successFiles = results.filter((r) => r.success);
+  const successFiles = results.filter((r) => r.success && !r.skipped);
+  for (const result of results.filter((r) => r.skipped)) {
+    log.info(`既存設定を保持: ${result.file}`);
+  }
   const updatedFiles = successFiles.filter((r) => r.wasExisting);
   const createdFiles = successFiles.filter((r) => !r.wasExisting);
   const failedFiles = results.filter((r) => !r.success);
@@ -63,8 +47,8 @@ function showResults(results) {
 }
 
 function showProjectResults(projectDir, results, packageUpdateResult) {
-  log.success(
-    globalOptions.dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用完了",
+  log.info(
+    globalOptions.dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果",
   );
   console.log();
   log.info(`Viteプロジェクト: ${theme.path(projectDir)}`);
@@ -106,42 +90,13 @@ function showAvailableCommands(packageUpdateResult) {
 
 function showCompletionMessage(projectName) {
   console.log();
-  log.success("Viteプロジェクトと設定ファイルの準備完了! 以下のコマンドで開発を開始できます:");
+  log.success("Viteプロジェクトを作成しました");
   console.log(`  ${theme.command(`cd ${projectName}`)}`);
-  console.log(`  ${theme.command("pnpm dev")}`);
-}
-
-function showVersion(version) {
-  console.log(version);
-}
-
-function showHelpMessage() {
-  const lines = [
-    `${theme.title("@katsu996/common-utils 設定ツール")}`,
-    "",
-    `${theme.heading("使用方法")}`,
-    `  katsu-config ${theme.muted("[command]")} ${theme.muted("[options]")}`,
-    "",
-    `${theme.heading("コマンド:")}`,
-    `  init    ${theme.muted("新規プロジェクトを作成（Vite + 設定ファイル）")}`,
-    `  update  ${theme.muted("既存プロジェクトの設定ファイルを更新")}`,
-    `  list    ${theme.muted("利用可能な設定ファイル一覧を表示")}`,
-    "",
-    `${theme.heading("オプション:")}`,
-    `  -V, --version          ${theme.muted("バージョン番号を表示")}`,
-    `  -h, --help             ${theme.muted("このヘルプを表示")}`,
-    `  -c, --config <ids>     ${theme.muted("設定ファイルIDをカンマ区切りで指定")}`,
-    `  -n, --dry-run          ${theme.muted("変更を実行せずプレビュー")}`,
-    `  --skip-install         ${theme.muted("依存関係のインストールをスキップ")}`,
-    "",
-    `${theme.heading("設定ファイルID:")}`,
-  ];
-
-  for (const file of CONFIG_FILES) {
-    lines.push(`  ${theme.highlight(file.id).padEnd(14)} ${theme.muted(file.destination)}`);
+  if (globalOptions.skipInstall) {
+    log.info("必要な依存関係を導入してから pnpm dev を実行してください");
+  } else {
+    console.log(`  ${theme.command("pnpm dev")}`);
   }
-
-  console.log(lines.join("\n"));
 }
 
 function showConfigList() {
@@ -158,15 +113,10 @@ function showConfigList() {
 
 module.exports = {
   showIntro,
-  showOutro,
-  showProjectInfo,
   showConfigFileStatus,
   showResults,
   showProjectResults,
   showAvailableCommands,
   showCompletionMessage,
-  showVersion,
-  showHelpMessage,
   showConfigList,
-  getPackageVersion,
 };

@@ -7,7 +7,7 @@ const { createPrompts } = require("../bin/cli/ui/prompts");
 const configFiles = [
   { id: "typescript", label: "TypeScript設定", destination: "tsconfig.json" },
   { id: "vite", label: "Vite設定", destination: "vite.config.ts" },
-  { id: "oxc", label: "OXC設定", destination: "oxlint.json" },
+  { id: "oxc", label: "OXC設定", destination: ".oxlintrc.json" },
   { id: "biome", label: "Biome設定", destination: "biome.jsonc" },
 ];
 
@@ -89,10 +89,22 @@ describe("prompts", () => {
   });
 
   it("linter を使用しない場合はその他の選択だけを返す", async () => {
-    dependencies.selectFn.mockResolvedValue(null);
+    dependencies.selectFn.mockResolvedValue("none");
     dependencies.multiselectFn.mockResolvedValue(["vite"]);
 
     await expect(createPrompts(dependencies).getConfigFileSelection()).resolves.toEqual(["vite"]);
+  });
+
+  it("既存プロジェクトに linter を既定で追加せず、単独選択も許可する", async () => {
+    dependencies.multiselectFn.mockResolvedValue([]);
+    const selected = await createPrompts(dependencies).getExistingProjectConfigSelection([]);
+    expect(dependencies.selectFn).toHaveBeenCalledWith(
+      expect.objectContaining({ initialValue: "none" }),
+    );
+    expect(dependencies.multiselectFn).toHaveBeenCalledWith(
+      expect.objectContaining({ required: false }),
+    );
+    expect(selected).toEqual(["oxc"]);
   });
 
   it("設定ファイル選択のキャンセルを通知して null を返す", async () => {
@@ -126,7 +138,7 @@ describe("prompts", () => {
       expect.objectContaining({
         initialValues: ["typescript"],
         options: [
-          { value: "typescript", label: "TypeScript設定を更新" },
+          { value: "typescript", label: "TypeScript設定を保持" },
           { value: "vite", label: "Vite設定を追加" },
         ],
       }),

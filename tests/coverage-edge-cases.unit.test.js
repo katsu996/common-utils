@@ -5,7 +5,6 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const display = require("../bin/cli/ui/display");
 const { createPrompts } = require("../bin/cli/ui/prompts");
 const configFiles = require("../bin/cli/config-files");
 const packageUtils = require("../bin/cli/package");
@@ -32,23 +31,6 @@ function createPromptDependencies(overrides = {}) {
     ...overrides,
   };
 }
-
-describe("display edge cases", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("イントロとアウトロを表示し、バージョン読込失敗時は unknown を返す", () => {
-    display.showIntro();
-    display.showOutro("completed");
-    const readSpy = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
-      throw new Error("read failed");
-    });
-
-    expect(display.getPackageVersion()).toBe("unknown");
-    expect(readSpy).toHaveBeenCalled();
-  });
-});
 
 describe("prompt edge cases", () => {
   it("linter 選択が undefined の場合は設定選択を中止する", async () => {
@@ -99,7 +81,7 @@ describe("config and package edge cases", () => {
     if (originalDirectory) process.chdir(originalDirectory);
   });
 
-  it("gitignore の読み込み失敗を未存在として扱う", () => {
+  it("gitignore の読み込み失敗を未存在と混同しない", () => {
     originalDirectory = process.cwd();
     const temporaryDirectory = createTempDirectory();
     fs.writeFileSync(path.join(temporaryDirectory, ".gitignore"), "# 設定ファイル\n");
@@ -114,8 +96,10 @@ describe("config and package edge cases", () => {
 
     const status = configFiles.checkConfigFileStatus();
 
-    expect(status.find((file) => file.id === "gitignore")).toMatchObject({
-      exists: false,
+    expect(status.find((file) => file.id === "gitignore")).toMatchObject({ exists: true });
+    expect(configFiles.updateGitignore(temporaryDirectory)).toMatchObject({
+      success: false,
+      error: "permission denied",
     });
   });
 
@@ -128,7 +112,7 @@ describe("config and package edge cases", () => {
     setGlobalOptions({ dryRun: true });
 
     expect(
-      configFiles.applyConfigFile({ source, destination: "target.txt" }, temporaryDirectory),
+      configFiles.applyConfigFile({ source, destination: "target.txt" }, temporaryDirectory, true),
     ).toMatchObject({
       success: true,
       dryRun: true,

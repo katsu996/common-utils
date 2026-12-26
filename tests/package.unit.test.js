@@ -26,26 +26,13 @@ describe("package utilities", () => {
     setGlobalOptions({ dryRun: false, skipInstall: false, config: null });
   });
 
-  it("package.json の有無とプロジェクト名を取得する", () => {
-    process.chdir(temporaryDirectory);
-    expect(packageUtils.hasPackageJson()).toBe(false);
-    expect(packageUtils.getProjectName()).toBe("unknown-project");
-
-    writePackageJson(temporaryDirectory, {
-      name: "demo-project",
-      version: "1.0.0",
-    });
-
-    expect(packageUtils.hasPackageJson()).toBe(true);
-    expect(packageUtils.getProjectName()).toBe("demo-project");
-  });
-
-  it("不正な package.json では既定のプロジェクト名を返す", () => {
-    fs.writeFileSync(path.join(temporaryDirectory, "package.json"), "{");
-    process.chdir(temporaryDirectory);
-
-    expect(packageUtils.getProjectName()).toBe("unknown-project");
-  });
+  it.each([null, [], { scripts: "invalid" }, { devDependencies: [] }])(
+    "不正なマニフェストを拒否する: %j",
+    (pkg) => {
+      writePackageJson(temporaryDirectory, pkg);
+      expect(() => packageUtils.readPackageJson(temporaryDirectory)).toThrow("package.json");
+    },
+  );
 
   it("プロジェクト名を検証する", () => {
     expect(packageUtils.validateProjectName("")).toBeUndefined();
@@ -162,7 +149,7 @@ describe("package utilities", () => {
     expect(result).toMatchObject({
       success: true,
       dryRun: true,
-      skipped: { test: "custom test" },
+      scripts: expect.objectContaining({ test: "vitest" }),
     });
   });
 

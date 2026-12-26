@@ -2,75 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { createSpinner, withSpinner } = require("../bin/cli/ui/spinner");
 const { createErrorHandlers } = require("../bin/cli/utils/errors");
 const { createListCommand } = require("../bin/cli/commands/list");
 const { theme } = require("../bin/cli/ui/theme");
 const { globalOptions, setGlobalOptions } = require("../bin/cli/utils/global-options");
-
-function createSpinnerDependencies(spinner) {
-  return {
-    oraFn: vi.fn().mockReturnValue(spinner),
-    themeModule: {
-      muted: vi.fn((text) => `muted:${text}`),
-      success: vi.fn((text) => `success:${text}`),
-      error: vi.fn((text) => `error:${text}`),
-    },
-  };
-}
-
-describe("spinner", () => {
-  it("スピナーを設定して生成する", () => {
-    const spinner = { start: vi.fn(), succeed: vi.fn(), fail: vi.fn() };
-    const dependencies = createSpinnerDependencies(spinner);
-
-    expect(createSpinner("Loading", dependencies)).toBe(spinner);
-    expect(dependencies.oraFn).toHaveBeenCalledWith({
-      text: "muted:Loading",
-      spinner: "dots",
-      color: "cyan",
-    });
-  });
-
-  it("成功時に開始・成功状態へ遷移し、処理結果を返す", async () => {
-    const spinner = { start: vi.fn(), succeed: vi.fn(), fail: vi.fn() };
-    const dependencies = createSpinnerDependencies(spinner);
-
-    await expect(
-      withSpinner(
-        "Loading",
-        async (receivedSpinner) => {
-          expect(receivedSpinner).toBe(spinner);
-          return "done";
-        },
-        dependencies,
-      ),
-    ).resolves.toBe("done");
-
-    expect(spinner.start).toHaveBeenCalledOnce();
-    expect(spinner.succeed).toHaveBeenCalledWith("success:Loading");
-    expect(spinner.fail).not.toHaveBeenCalled();
-  });
-
-  it("失敗時に失敗状態へ遷移し、例外を再送出する", async () => {
-    const spinner = { start: vi.fn(), succeed: vi.fn(), fail: vi.fn() };
-    const dependencies = createSpinnerDependencies(spinner);
-    const error = new Error("failed");
-
-    await expect(
-      withSpinner(
-        "Loading",
-        async () => {
-          throw error;
-        },
-        dependencies,
-      ),
-    ).rejects.toBe(error);
-
-    expect(spinner.fail).toHaveBeenCalledWith("error:Loading");
-    expect(spinner.succeed).not.toHaveBeenCalled();
-  });
-});
 
 describe("error handlers", () => {
   let handlers;
@@ -148,6 +83,7 @@ describe("list command and common state", () => {
   it("グローバルオプションの部分更新で未指定の値を維持する", () => {
     setGlobalOptions({
       config: ["typescript"],
+      overwrite: false,
       dryRun: true,
       skipInstall: true,
     });
@@ -155,6 +91,7 @@ describe("list command and common state", () => {
 
     expect(globalOptions).toEqual({
       config: ["typescript"],
+      overwrite: false,
       dryRun: false,
       skipInstall: true,
     });

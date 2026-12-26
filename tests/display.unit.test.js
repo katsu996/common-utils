@@ -18,13 +18,7 @@ describe("display", () => {
     vi.restoreAllMocks();
   });
 
-  it("パッケージバージョンを取得する", () => {
-    expect(display.getPackageVersion()).toMatch(/^\d+\.\d+\.\d+$/);
-  });
-
-  it("プロジェクト情報と設定ファイルの存在状態を表示する", () => {
-    display.showProjectInfo("/workspace/demo", true);
-    display.showProjectInfo("/workspace/demo", false);
+  it("設定ファイルの存在状態を表示する", () => {
     display.showConfigFileStatus([
       { id: "typescript", destination: "tsconfig.json", exists: true },
       { id: "vite", destination: "vite.config.ts", exists: false },
@@ -66,19 +60,16 @@ describe("display", () => {
     expect(logSpy.mock.calls.flat().join("\n")).toMatch(/\[DRY RUN\].*preview\.json/);
   });
 
-  it("利用可能なコマンド、完了メッセージ、バージョンを表示する", () => {
+  it("利用可能なコマンドと完了メッセージを表示する", () => {
     display.showAvailableCommands({
       scripts: { test: "vitest", custom: "node custom.js" },
     });
     display.showAvailableCommands({ scripts: {} });
     display.showCompletionMessage("sample-app");
-    display.showVersion("1.2.3");
-
-    expect(logSpy).toHaveBeenCalled();
+    expect(logSpy.mock.calls.flat().join("\n")).toContain("cd sample-app");
   });
 
-  it("ヘルプと設定ファイル一覧を表示する", () => {
-    display.showHelpMessage();
+  it("設定ファイル一覧を表示する", () => {
     display.showConfigList();
 
     expect(logSpy).toHaveBeenCalled();

@@ -6,7 +6,7 @@ const pc = require("picocolors");
 
 const { globalOptions } = require("./utils/global-options");
 const { CONFIG_FILES, packageRoot } = require("./config-files-data");
-const { hasGitignoreSection, updateGitignore } = require("./gitignore");
+const { updateGitignore } = require("./gitignore");
 
 function getLibraryVersions() {
   try {
@@ -41,16 +41,20 @@ function validateConfigIds(configIds) {
   }
 }
 
+function existingDestination(file, projectDir) {
+  return [file.destination, ...(file.alternatives || [])].find((name) =>
+    fs.lstatSync(path.join(projectDir, name), { throwIfNoEntry: false }),
+  );
+}
+
 function checkConfigFileStatus() {
   return CONFIG_FILES.map((file) => {
-    const destination = path.join(process.cwd(), file.destination);
-    const exists =
-      file.id === "gitignore" ? hasGitignoreSection(destination) : fs.existsSync(destination);
-    return { ...file, exists };
+    const existing = existingDestination(file, process.cwd());
+    return { ...file, destination: existing || file.destination, exists: !!existing };
   });
 }
 
-function applyConfigFile(file, projectDir = process.cwd()) {
+function applyConfigFile(file, projectDir = process.cwd(), overwrite = false) {
   const { source, destination, contentModifier } = file;
   const fullDestination = path.join(projectDir, destination);
 
@@ -63,13 +67,20 @@ function applyConfigFile(file, projectDir = process.cwd()) {
   }
 
   try {
-    let content = fs.readFileSync(source, "utf8");
-    if (contentModifier) {
-      content = contentModifier(content);
+    const existing = existingDestination(file, projectDir);
+    if (existing) {
+      if (!fs.lstatSync(path.join(projectDir, existing)).isFile()) {
+        throw new Error(`${existing} が通常ファイルではありません`);
+      }
+      if (!overwrite || existing !== destination) {
+        return { success: true, file: existing, skipped: true };
+      }
     }
+    let content = fs.readFileSync(source, "utf8");
+    if (contentModifier) content = contentModifier(content, projectDir);
 
     if (globalOptions.dryRun) {
-      const exists = fs.existsSync(fullDestination);
+      const exists = !!existing;
       return {
         success: true,
         file: destination,
@@ -79,20 +90,27 @@ function applyConfigFile(file, projectDir = process.cwd()) {
       };
     }
 
-    fs.writeFileSync(fullDestination, content, "utf8");
+    fs.writeFileSync(fullDestination, content, { flag: existing ? "w" : "wx" });
     return { success: true, file: destination };
   } catch (error) {
     return { success: false, file: destination, error: error.message };
   }
 }
 
-function collectDependencies(selectedConfigs, versions = getLibraryVersions()) {
+function collectDependencies(selectedConfigs, pkg = {}, versions = getLibraryVersions()) {
+  const declared = {
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...pkg.optionalDependencies,
+    ...pkg.peerDependencies,
+  };
   const dependencies = new Set();
 
   for (const configId of selectedConfigs) {
     const configFile = CONFIG_FILES.find((f) => f.id === configId);
     if (configFile?.dependencies) {
       for (const dep of configFile.dependencies) {
+        if (Object.hasOwn(declared, dep)) continue;
         const version = versions[dep];
         if (!version) {
           throw new Error(`依存関係 "${dep}" のバージョンを解決できませんでした`);

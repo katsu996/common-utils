@@ -100,12 +100,12 @@ export default mergeConfig(
 pnpm katsu-config
 
 # 未インストール
-pnpm dlx @katsu996/common-utils katsu-config
+pnpm dlx @katsu996/common-utils
 
 # 新規プロジェクト作成（package.jsonが無いフォルダ）
 # ※ pnpm katsu-config はpackage.jsonが無いフォルダではERR_PNPM_NO_IMPORTER_MANIFEST_FOUNDになり使用不可
 cd <新規プロジェクトを作成する親フォルダ>
-pnpm dlx @katsu996/common-utils katsu-config
+pnpm dlx @katsu996/common-utils
 ```
 
 詳細は [katsu-config ドキュメント](cli/katsu-config.md) を参照してください。
@@ -118,6 +118,7 @@ pnpm dlx @katsu996/common-utils katsu-config
 | `@katsu996/common-utils/math`         | 数学ユーティリティ                   |
 | `@katsu996/common-utils/package.json` | package.json                         |
 | `@katsu996/common-utils/biome`        | Biome ベース設定                     |
+| `@katsu996/common-utils/oxlint`       | Oxlint ベース設定                    |
 | `@katsu996/common-utils/mise`         | Mise 設定                            |
 | `@katsu996/common-utils/tsconfig`     | TypeScript ベース設定                |
 | `@katsu996/common-utils/vite`         | Vite ベース設定                      |
