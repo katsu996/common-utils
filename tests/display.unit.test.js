@@ -73,12 +73,22 @@ describe("display", () => {
     display.showProjectResults(
       {
         results: [{ success: true, file: "preview.json", action: "create", dryRun: true }],
-        scripts: { test: "vitest" },
+        packageUpdate: { scripts: { test: "vitest" }, warnings: [], changed: false },
       },
       { projectDir: "/workspace/demo", dryRun: true },
     );
 
     expect(logSpy.mock.calls.flat().join("\n")).toMatch(/\[DRY RUN\].*preview\.json/);
+  });
+
+  it.each([
+    [true, {}, "ESモジュール設定"],
+    [false, { test: "vitest" }, "スクリプト"],
+    [true, { test: "vitest" }, "スクリプトとESモジュール設定"],
+  ])("追加対象だけをプレビューする: %s / %j", (addType, additions, label) => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    display.showPackageUpdate({ addType, additions, changed: true, dryRun: true, warnings: [] });
+    expect(info).toHaveBeenCalledExactlyOnceWith(`[DRY RUN] package.jsonに${label}を追加します`);
   });
 
   it("利用可能なコマンドと完了メッセージを表示する", () => {

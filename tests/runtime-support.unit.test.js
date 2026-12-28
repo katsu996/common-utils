@@ -29,10 +29,19 @@ describe("error handlers", () => {
     expect(dependencies.consoleRef.error).not.toHaveBeenCalled();
   });
 
-  it("通常の例外をエラー表示と異常終了に変換する", () => {
-    handlers.handleError(new Error("boom"));
+  it.each([
+    [new Error("boom"), "boom"],
+    [new Error(""), ""],
+    ["failure", "failure"],
+    [{ message: "rejected" }, "rejected"],
+    [null, "Unknown error"],
+    [undefined, "Unknown error"],
+  ])("例外と拒否理由をエラー表示と異常終了に変換する: %j", (error, message) => {
+    handlers.handleError(error);
 
-    expect(dependencies.consoleRef.error).toHaveBeenCalledWith("\nerror:予期しないエラー: boom");
+    expect(dependencies.consoleRef.error).toHaveBeenCalledWith(
+      `\nerror:予期しないエラー: ${message}`,
+    );
     expect(dependencies.processRef.exit).toHaveBeenCalledWith(1);
   });
 

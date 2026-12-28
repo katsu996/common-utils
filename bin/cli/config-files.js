@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { CONFIG_FILES, getConfig } = require("./config-files-data");
+const { replaceFile, sameFile } = require("./utils/file-write");
 
 /**
  * @typedef {"create"|"append"|"overwrite"|"keep"} Action
@@ -11,7 +12,8 @@ const { CONFIG_FILES, getConfig } = require("./config-files-data");
  * @property {Action} action
  * @property {import('node:fs').BigIntStats} [stat]
  *
- * @typedef {ConfigFileStatus & {content?: string, added?: string[], warning?: string}} PlannedFile
+ * @typedef {{action: 'keep', warning?: string} | {action: 'create' | 'overwrite' | 'append', content: string}} FileChange
+ * @typedef {ConfigFileStatus & FileChange & {added?: string[]}} PlannedFile
  * @typedef {{success: true, file: string, action: Action, dryRun?: boolean, warning?: string, added?: string[]} | {success: false, file: string, error: string}} ConfigFileResult
  */
 
@@ -65,13 +67,7 @@ function validateDestination(projectDir, file) {
     if (other) throw new Error(`${destination} と ${other.destination} は併用できません`);
   }
   if (stat && !stat.isFile()) throw new Error(`${destination} が通常ファイルではありません`);
-  if (
-    destination !== file.destination ||
-    stat?.ino !== file.stat?.ino ||
-    stat?.mtimeNs !== file.stat?.mtimeNs ||
-    stat?.ctimeNs !== file.stat?.ctimeNs ||
-    stat?.size !== file.stat?.size
-  ) {
+  if (destination !== file.destination || !sameFile(file.stat, stat)) {
     throw new Error(
       `${file.destination}: 選択後に設定ファイルの状態が変わりました。再実行してください`,
     );
@@ -80,16 +76,21 @@ function validateDestination(projectDir, file) {
 
 /** @param {PlannedFile} file @param {{dryRun: boolean}} options @returns {ConfigFileResult} */
 function applyConfigFile(file, projectDir, options) {
-  const { destination, action, warning, added, content } = file;
+  const { destination, action, added } = file;
+  const warning = action === "keep" ? file.warning : undefined;
   /** @type {ConfigFileResult} */
   const result = { file: destination, action, success: true, warning, added };
   try {
     validateDestination(projectDir, file);
     if (action === "keep") return result;
-    if (content === undefined) throw new Error("設定ファイルの内容が未定義です");
     if (options.dryRun) return { ...result, dryRun: true };
-    const flag = { create: "wx", overwrite: "w", append: "a" }[action];
-    fs.writeFileSync(path.join(projectDir, destination), content, { flag });
+    const target = path.join(projectDir, destination);
+    if (action === "overwrite") {
+      if (!file.stat) throw new Error(`${destination} が存在しません`);
+      replaceFile(target, file.content, file.stat, () => validateDestination(projectDir, file));
+    } else {
+      fs.writeFileSync(target, file.content, { flag: action === "create" ? "wx" : "a" });
+    }
     return result;
   } catch (error) {
     return { success: false, file: destination, error: error.message };

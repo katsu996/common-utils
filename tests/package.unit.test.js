@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
 import path from "node:path";
@@ -63,6 +63,49 @@ describe("package utilities", () => {
   ])("不正なマニフェストを拒否する: %j", (pkg) => {
     writePackageJson(temporaryDirectory, pkg);
     expect(() => packageUtils.readPackageJson(temporaryDirectory)).toThrow("package.json");
+  });
+
+  it.each([
+    "scripts",
+    "type",
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+  ])("重複したルートキーを拒否する: %s", (key) => {
+    const source = `{"${key}":{},"${key}":{}}`;
+    fs.writeFileSync(path.join(temporaryDirectory, "package.json"), source);
+    expect(() => packageUtils.readPackageJson(temporaryDirectory)).toThrow(`${key} が重複`);
+  });
+
+  describe("package.json の置換", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("一時ファイルへの書き込み中に行われた編集を消さない", () => {
+      const target = path.join(temporaryDirectory, "package.json");
+      writePackageJson(temporaryDirectory, {});
+      const write = fs.writeFileSync;
+      vi.spyOn(fs, "writeFileSync").mockImplementationOnce((fd, content) => {
+        write(fd, content);
+        write(target, '{"name":"edited"}');
+      });
+      expect(update(["typescript"])).toMatchObject({
+        success: false,
+        error: expect.stringContaining("変更"),
+      });
+      expect(fs.readFileSync(target, "utf8")).toBe('{"name":"edited"}');
+      expect(fs.readdirSync(temporaryDirectory)).toEqual(["package.json"]);
+    });
+
+    it("置換失敗時も元の内容を維持し、一時ファイルを残さない", () => {
+      writePackageJson(temporaryDirectory, {});
+      vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+        throw new Error("rename failed");
+      });
+      expect(update(["typescript"])).toMatchObject({ success: false, error: "rename failed" });
+      expect(fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8")).toBe("{}");
+      expect(fs.readdirSync(temporaryDirectory)).toEqual(["package.json"]);
+    });
   });
 
   it("プロジェクト名を検証する", () => {

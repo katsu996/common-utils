@@ -87,15 +87,18 @@ describe("katsu-config CLI", () => {
     },
   );
 
-  it("scripts が重複するマニフェストでは変更前に停止する", () => {
-    const source = '{"scripts":{},"scripts":{"build":"vite"}}';
-    fs.writeFileSync(file("package.json"), source);
-    const result = run("update", "-c", "typescript", "--skip-install");
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("scripts が重複");
-    expect(read("package.json")).toBe(source);
-    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
-  });
+  it.each(["scripts", "devDependencies"])(
+    "%s が重複するマニフェストでは変更前に停止する",
+    (key) => {
+      const source = `{"${key}":{"typescript":"^5.5.0"},"${key}":{}}`;
+      fs.writeFileSync(file("package.json"), source);
+      const result = run("update", "-c", "typescript", "--skip-install");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`${key} が重複`);
+      expect(read("package.json")).toBe(source);
+      expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+    },
+  );
 
   it("バージョンが不明な Vitest にカバレッジを追加しない", () => {
     fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies: { vitest: "^3" } }));
@@ -114,47 +117,17 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
   });
 
-  it.each([
-    ["4.1.12", "3.2.6"],
-    ["^3", "^4"],
-    ["^3", "4.1.12"],
-  ])("--skip-install でも判明している Vitest の不一致は検出する: %s / %s", (vitest, provider) => {
-    fs.writeFileSync(
-      file("package.json"),
-      JSON.stringify({ devDependencies: { vitest, "@vitest/coverage-v8": provider } }),
-    );
-    const result = run("update", "-c", "vitest", "--skip-install");
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("揃えて");
-    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
-  });
-
   it.each([[], ["--skip-install"], ["--dry-run"]])(
-    "宣言の一致だけでは実体の不一致を見逃さない: %j",
+    "Vitest とカバレッジの実体の不一致を変更前に検出する: %j",
     (...args) => {
-      fs.writeFileSync(
-        file("package.json"),
-        JSON.stringify({ devDependencies: { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" } }),
-      );
+      writePackageJson(dir, {
+        devDependencies: { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" },
+      });
       installMockDependency(dir, "vitest", "4.1.12");
       installMockDependency(dir, "@vitest/coverage-v8", "3.2.6");
       const result = run("update", "-c", "vitest,gitignore", ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("揃えて");
-      expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
-    },
-  );
-
-  it.each([[], ["--skip-install"], ["--dry-run"]])(
-    "Vitest とカバレッジの実体が両方とも宣言より古ければ変更しない: %j",
-    (...args) => {
-      const names = ["vitest", "@vitest/coverage-v8"];
-      const devDependencies = Object.fromEntries(names.map((name) => [name, "4.1.12"]));
-      writePackageJson(dir, { devDependencies });
-      for (const name of names) installMockDependency(dir, name, "3.2.6");
-      const result = run("update", "-c", "vitest,gitignore", ...args);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("pnpm install");
       expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
     },
   );

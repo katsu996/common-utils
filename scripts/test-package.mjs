@@ -80,7 +80,16 @@ function testGeneratedFormatting(linter) {
   writeFileSync(join(dir, "package.json"), "{}\n");
   apply(dir, `${linter},typescript,vite,vitest`);
   run(dir, "pnpm", "format:check");
-  if (linter === "biome") run(dir, "pnpm", "check");
+  if (linter === "biome") {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(
+      join(dir, "src/globals.test.ts"),
+      'test("one", () => {\n  expect(1).toBe(1);\n});\n',
+    );
+    run(dir, "pnpm", "check");
+    writeFileSync(join(dir, "src/app.ts"), "expect(1).toBe(1);\n");
+    expectFailure(dir, /noUndeclaredVariables/, "lint");
+  }
 }
 
 function testGeneratedConfigs() {

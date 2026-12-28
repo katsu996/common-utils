@@ -66,6 +66,29 @@ describe("dependencies", () => {
     expect(() => collectDependencies(["typescript"], pkg, dir)).toThrow(/vitest.*pnpm install/);
   });
 
+  it.each([
+    ["4.1.12", "3.2.6"],
+    ["^3", "^4"],
+    ["^3", "4.1.12"],
+  ])("導入を省いても不一致の宣言を拒否する: %s / %s", (vitest, provider) => {
+    const pkg = { devDependencies: { vitest, "@vitest/coverage-v8": provider } };
+    expect(() =>
+      collectDependencies(["vitest"], pkg, createTempDirectory(), { skipInstall: true }),
+    ).toThrow("揃えて");
+  });
+
+  it.each([true, false])(
+    "両方の実体が一致しても宣言より古ければ拒否する: skipInstall=%s",
+    (skipInstall) => {
+      const dir = createTempDirectory();
+      const devDependencies = { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" };
+      for (const name of Object.keys(devDependencies)) installMockDependency(dir, name, "3.2.6");
+      expect(() =>
+        collectDependencies(["vitest"], { devDependencies }, dir, { skipInstall }),
+      ).toThrow("pnpm install");
+    },
+  );
+
   it("Vitest の解決済みバージョンを使い、不一致や未解決の組合せを拒否する", () => {
     const projectDir = createTempDirectory();
     const collect = (devDependencies) =>

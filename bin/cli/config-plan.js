@@ -76,56 +76,62 @@ function planConfigFiles(
   dryRun = false,
 ) {
   const byId = new Map(status.map((entry) => [entry.id, entry]));
-  const files = selected.map((id) => {
+  const entries = selected.map((id) => {
     const entry = byId.get(id);
     if (!entry) throw new Error(`無効な設定ファイルID: ${id}`);
     validateDestination(projectDir, entry);
-    return { ...entry };
+    return entry;
   });
-  /** @type {ConfigPlan} */
-  const plan = { selected, files, dryRun };
   // 選択外の参照先には、対話開始時ではなく計画時の状態を使う。
   const reference = (id) =>
-    files.find((file) => file.id === id) ?? fileStatus(projectDir, getConfig(id), false);
+    entries.find((file) => file.id === id) ?? fileStatus(projectDir, getConfig(id), false);
   const typescript = selected.includes("typescript");
-  if (typescript || selected.includes("vitest")) {
-    const vitest = reference("vitest");
-    const { globals, warning } = resolveVitestConfig(projectDir, files, vitest);
-    if (warning) Object.assign(vitest, { action: "keep", warning });
-    plan.vitestGlobals = globals;
-    Object.assign(plan, analyzeTsConfig(projectDir, reference("typescript"), typescript, globals));
-  }
-  prepareContents(projectDir, plan, reference("gitignore"));
-  return plan;
-}
-
-/** @param {ConfigPlan} plan @param {ConfigFileStatus} ignore */
-function prepareContents(projectDir, plan, ignore) {
-  // dry-run でも実行時と同じ .gitignore 適用後の状態から Biome 設定を生成する。
-  const useIgnoreFile =
-    plan.selected.includes("gitignore") || !!(ignore.stat?.isFile() && ignore.stat.size);
-  for (const file of plan.files) {
-    if (file.action === "keep") continue;
-    const target = path.join(projectDir, file.destination);
-    const config = getConfig(file.id);
-    const template = fs.readFileSync(config.source, "utf8");
-    if (file.id === "gitignore") {
-      const content = file.exists ? fs.readFileSync(target, "utf8") : undefined;
-      Object.assign(file, planGitignore(template, content));
-    } else {
-      file.content =
-        config.contentModifier?.(template, { vitestGlobals: plan.vitestGlobals, useIgnoreFile }) ??
-        template;
-    }
+  const checkTypes = typescript || selected.includes("vitest");
+  const generateBiome = entries.some((file) => file.id === "biome" && file.action !== "keep");
+  const { globals, warning } =
+    checkTypes || generateBiome
+      ? resolveVitestConfig(projectDir, entries, reference("vitest"))
+      : { globals: false };
+  const ts = checkTypes
+    ? analyzeTsConfig(projectDir, reference("typescript"), typescript, globals)
+    : {};
+  const ignore = reference("gitignore").stat;
+  const useIgnoreFile = selected.includes("gitignore") || !!(ignore?.isFile() && ignore.size);
+  const files = entries.map((entry) =>
+    prepareFile(projectDir, entry, {
+      vitestGlobals: globals,
+      vitestWarning: warning,
+      useIgnoreFile,
+    }),
+  );
+  for (const file of files) {
     if (file.action === "overwrite" || file.action === "append")
-      fs.accessSync(target, fs.constants.W_OK);
+      fs.accessSync(path.join(projectDir, file.destination), fs.constants.W_OK);
   }
   // init --dry-run では作成先ディレクトリ自体がまだ存在しない。
   if (
-    plan.files.some((file) => file.action === "create") &&
-    (!plan.dryRun || fs.existsSync(projectDir))
+    files.some((file) => file.action === "create" || file.action === "overwrite") &&
+    (!dryRun || fs.existsSync(projectDir))
   )
     fs.accessSync(projectDir, fs.constants.W_OK);
+  return { selected, files, dryRun, vitestGlobals: globals, ...ts };
+}
+
+/** @param {ConfigFileStatus} file @returns {PlannedFile} */
+function prepareFile(projectDir, file, options) {
+  if (file.id === "vitest" && options.vitestWarning)
+    return { ...file, action: "keep", warning: options.vitestWarning };
+  if (file.action === "keep") return { ...file, action: "keep" };
+  const config = getConfig(file.id);
+  const template = fs.readFileSync(config.source, "utf8");
+  if (file.id === "gitignore") {
+    const content = file.exists
+      ? fs.readFileSync(path.join(projectDir, file.destination), "utf8")
+      : undefined;
+    return { ...file, ...planGitignore(template, content) };
+  }
+  const content = config.contentModifier?.(template, options) ?? template;
+  return { ...file, action: file.action, content };
 }
 
 module.exports = { planConfigFiles, hasProjectReferences };

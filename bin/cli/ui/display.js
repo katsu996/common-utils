@@ -59,7 +59,7 @@ function showResults(results, failed = false) {
  * @param {{projectDir?: string, projectName?: string, dryRun?: boolean, skipInstall?: boolean}} options
  */
 function showProjectResults(result, options) {
-  const { results, error } = result;
+  const { results, packageUpdate, error } = result;
   const { projectDir, projectName, dryRun, skipInstall } = options;
   if (projectDir) {
     log.info(dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果");
@@ -67,7 +67,10 @@ function showProjectResults(result, options) {
   }
   showResults(results, !!error);
   if (error) return;
-  showAvailableCommands(result.scripts);
+  if (packageUpdate) {
+    showPackageUpdate(packageUpdate);
+    showAvailableCommands(packageUpdate.scripts);
+  }
   if (dryRun) log.success(theme.warning("[DRY RUN] 実際には変更は行われませんでした"));
   else if (projectName) showCompletionMessage(projectName, skipInstall);
   outro(theme.success("設定が完了しました!"));
@@ -111,17 +114,21 @@ function showCompletionMessage(projectName, skipInstall) {
   }
 }
 
-function showPackageUpdate(update, isNew, logger) {
-  for (const warning of update.warnings) logger.warning(warning);
+/** @param {import('../package').PackageUpdate} update */
+function showPackageUpdate(update) {
+  for (const warning of update.warnings) log.warning(warning);
   if (update.unsupported) {
     console.warn(
       "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
     );
   }
   if (!update.changed) return;
-  const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
-  if (update.dryRun) logger.info(`[DRY RUN] package.jsonに${changes}を追加します`);
-  else logger.success(`package.jsonに${changes}を追加しました`);
+  const changes = [];
+  if (Object.keys(update.additions).length) changes.push("スクリプト");
+  if (update.addType) changes.push("ESモジュール設定");
+  const message = `package.jsonに${changes.join("と")}を追加`;
+  if (update.dryRun) log.info(`[DRY RUN] ${message}します`);
+  else log.success(`${message}しました`);
 }
 
 /** @param {import('../config-files').ConfigFileStatus} [status] */
