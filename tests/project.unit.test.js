@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { createTempDirectory } from "./temp-directory";
+import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -136,6 +136,7 @@ describe("project service", () => {
   });
 
   it("依存の導入失敗時も既存設定と適用済みファイルの結果を返す", async () => {
+    writePackageJson(dir, {});
     fs.writeFileSync(file("vite.config.ts"), "original");
     const applying = service.applyProject(dir, ["vite", "typescript"], {});
     child.emit("close", 1);
@@ -148,8 +149,7 @@ describe("project service", () => {
   it("pnpm が正常終了してもカバレッジが未導入ならスクリプトを追加しない", async () => {
     fs.writeFileSync(file("package.json"), "{}");
     const applying = service.applyProject(dir, ["vitest"], {});
-    fs.mkdirSync(file("node_modules/vitest"), { recursive: true });
-    fs.writeFileSync(file("node_modules/vitest/package.json"), '{"version":"4.1.12"}');
+    installMockDependency(dir, "vitest", "4.1.12");
     child.emit("close", 0);
     expect((await applying).error).toContain("導入を確認できません");
     expect(read("package.json")).toBe("{}");
@@ -158,13 +158,8 @@ describe("project service", () => {
   it("導入後に Vitest とカバレッジのバージョンがずれたら完了と扱わない", async () => {
     fs.writeFileSync(file("package.json"), "{}");
     const applying = service.applyProject(dir, ["vitest"], {});
-    for (const [name, version] of [
-      ["vitest", "4.1.12"],
-      ["@vitest/coverage-v8", "3.2.6"],
-    ]) {
-      fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
-      fs.writeFileSync(file(`node_modules/${name}/package.json`), JSON.stringify({ version }));
-    }
+    installMockDependency(dir, "vitest", "4.1.12");
+    installMockDependency(dir, "@vitest/coverage-v8", "3.2.6");
     child.emit("close", 0);
     expect((await applying).error).toContain("揃えて");
     expect(read("package.json")).toBe("{}");
@@ -174,11 +169,8 @@ describe("project service", () => {
     fs.writeFileSync(file("package.json"), "{}");
     const applying = service.applyProject(dir, ["vitest"], {});
     const devDependencies = { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" };
-    fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies }));
-    for (const name of Object.keys(devDependencies)) {
-      fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
-      fs.writeFileSync(file(`node_modules/${name}/package.json`), '{"version":"3.2.6"}');
-    }
+    writePackageJson(dir, { devDependencies });
+    for (const name of Object.keys(devDependencies)) installMockDependency(dir, name, "3.2.6");
     child.emit("close", 0);
     expect((await applying).error).toContain("pnpm install");
     expect(JSON.parse(read("package.json"))).toEqual({ devDependencies });
@@ -204,11 +196,26 @@ describe("project service", () => {
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
     fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
     const applying = service.applyProject(dir, ["typescript"], pkg);
-    fs.mkdirSync(file("node_modules/typescript"), { recursive: true });
-    fs.writeFileSync(file("node_modules/typescript/package.json"), '{"version":"5.9.3"}');
+    installMockDependency(dir, "typescript", "5.9.3");
     child.emit("close", 0);
     expect((await applying).scripts["type-check"]).toBe("tsc -b --noEmit");
   });
+
+  it.each([true, false])(
+    "導入中の tsconfig の変更を反映する: references=%s",
+    async (references) => {
+      const pkg = { devDependencies: { typescript: "7.0.2" } };
+      writePackageJson(dir, pkg);
+      const config = '{"files":[],"references":[{"path":"./app"}]}';
+      fs.writeFileSync(file("tsconfig.json"), references ? "{}" : config);
+      const applying = service.applyProject(dir, ["typescript"], pkg);
+      fs.writeFileSync(file("tsconfig.json"), references ? config : "{}");
+      child.emit("close", 0);
+      expect((await applying).scripts["type-check"]).toBe(
+        references ? "tsc -b --noEmit" : "tsc --noEmit",
+      );
+    },
+  );
 
   it("導入後に package.json が読めない場合は適用済みファイルとエラーを返す", async () => {
     fs.writeFileSync(file("package.json"), "{}");
@@ -266,7 +273,39 @@ describe("project service", () => {
     }
   });
 
+  it.each([{}, { dryRun: true }, { skipInstall: true }])(
+    "package.json を更新できない場合は設定の上書き前に中止する: %j",
+    async (options) => {
+      writePackageJson(dir, {});
+      fs.writeFileSync(file("tsconfig.json"), "{}");
+      const status = checkConfigFileStatus(dir, { overwrite: true });
+      const access = fs.accessSync;
+      const spy = vi.spyOn(fs, "accessSync").mockImplementation((name, mode) => {
+        if (name === file("package.json") && mode === fs.constants.W_OK)
+          throw new Error("read-only package.json");
+        access(name, mode);
+      });
+      try {
+        await expect(
+          service.applyProject(dir, ["typescript"], {}, { status, ...options }),
+        ).rejects.toThrow("read-only package.json");
+        expect(read("tsconfig.json")).toBe("{}");
+        expect(spawnFn).not.toHaveBeenCalled();
+        const unchanged = { scripts: { "type-check": "custom" } };
+        writePackageJson(dir, unchanged);
+        const result = await service.applyProject(dir, ["typescript"], unchanged, {
+          skipInstall: true,
+        });
+        expect(result.error).toBeUndefined();
+        expect(logRef.warning).toHaveBeenCalledWith(expect.stringContaining("custom"));
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
   it("書き込み時の失敗を結果に含め、以降の処理を止める", async () => {
+    writePackageJson(dir, {});
     const spy = vi.spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
       throw new Error("disk full");
     });
@@ -276,7 +315,7 @@ describe("project service", () => {
       expect(result.results).toEqual([
         { file: "tsconfig.json", success: false, error: "disk full" },
       ]);
-      expect(fs.readdirSync(dir)).toEqual([]);
+      expect(fs.readdirSync(dir)).toEqual(["package.json"]);
       expect(spawnFn).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();

@@ -1,11 +1,14 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { readPackageJson, collectScripts, updatePackageJson } = require("../package");
+const { readPackageJson, planPackageJson, updatePackageJson } = require("../package");
 const { log } = require("@clack/prompts");
 const { theme } = require("../ui/theme");
-const { applyConfigFile, planConfigFiles } = require("../config-files");
-const { collectDependencies, verifyInstalledVitest } = require("../dependencies");
+const { showPackageUpdate } = require("../ui/display");
+const { applyConfigFile } = require("../config-files");
+const { getConfig } = require("../config-files-data");
+const { hasProjectReferences, planConfigFiles } = require("../config-plan");
+const { collectDependencies, dependencySpec, verifyInstalledVitest } = require("../dependencies");
 
 /**
  * @typedef {{status?: import('../config-files').ConfigFileStatus[], isNew?: boolean, dryRun?: boolean, skipInstall?: boolean}} ProjectOptions
@@ -70,13 +73,14 @@ function createProjectService(dependencies = {}) {
   async function installDependencies(
     projectDir,
     dependenciesToInstall,
-    { skipInstall = false, dryRun = false } = {},
+    { skipInstall = false, dryRun = false, isNew = false } = {},
   ) {
     if (skipInstall) {
       logRef.info("依存関係のインストールをスキップしました");
       return false;
     }
     // init では追加分がなくても Vite テンプレート自体の依存を導入する。
+    if (!isNew && !dependenciesToInstall.length) return false;
     const args = dependenciesToInstall.length
       ? ["add", "-D", "--save-exact", ...dependenciesToInstall]
       : ["install"];
@@ -92,20 +96,41 @@ function createProjectService(dependencies = {}) {
 
   /** @param {string[]} selected @param {ProjectOptions} options */
   function planProject(projectDir, selected, pkg, options) {
+    const warnings = [];
     const missing = collectDependencies(selected, pkg, projectDir, {
       skipInstall: options.skipInstall,
-      warn: logRef.warning,
+      warn: (message) => warnings.push(message),
     });
     const config = planConfigFiles(projectDir, selected, options.status, options.dryRun);
-    const scripts = collectScripts(config, projectDir, pkg);
-    return { config, missing, scripts };
+    if (config.warning) warnings.push(config.warning);
+    if (
+      config.vitestGlobals &&
+      !dependencySpec(pkg, "vitest") &&
+      (options.skipInstall || !selected.includes("vitest"))
+    ) {
+      warnings.push(
+        "Vitest が依存に未登録です。グローバル型を使う前に katsu-config update -c vitest を実行してください",
+      );
+    }
+    const updateManifest =
+      options.isNew || selected.some((id) => Object.keys(getConfig(id).scripts).length > 0);
+    const changed =
+      updateManifest && planPackageJson(projectDir, config, pkg, options.isNew).changed;
+    if ((changed || missing.length) && !(options.isNew && options.dryRun)) {
+      fs.accessSync(path.join(projectDir, "package.json"), fs.constants.W_OK);
+    }
+    return { config, missing, warnings, updateManifest };
   }
 
   /** @param {string[]} selected @param {ProjectOptions} options @returns {Promise<ProjectResult>} */
   async function applyProject(projectDir, selected, pkg, options = {}) {
-    const { isNew, dryRun, skipInstall } = options;
-    const { config, missing, scripts } = planProject(projectDir, selected, pkg, options);
-    if (config.warning) logRef.warning(config.warning);
+    const { config, missing, warnings, updateManifest } = planProject(
+      projectDir,
+      selected,
+      pkg,
+      options,
+    );
+    for (const message of warnings) logRef.warning(message);
     const results = [];
     for (const file of config.files) {
       const result = applyConfigFile(file, projectDir, config);
@@ -113,22 +138,22 @@ function createProjectService(dependencies = {}) {
       if (!result.success)
         return { results, error: "一部の設定処理に失敗しました。出力を確認してください" };
     }
-    let installed = false;
-    if (isNew || missing.length || skipInstall) {
-      try {
-        installed = await installDependencies(projectDir, missing, { dryRun, skipInstall });
-        if (installed && selected.includes("vitest")) {
-          verifyInstalledVitest(projectDir, readPackageJson(projectDir));
-        }
-      } catch (error) {
-        return { results, error: error.message };
+    try {
+      const installed = await installDependencies(projectDir, missing, options);
+      if (installed && selected.includes("vitest")) {
+        verifyInstalledVitest(projectDir, readPackageJson(projectDir));
       }
+      if (!updateManifest) return { results };
+      // pnpm 実行中に変更された参照と依存を反映する。
+      if (installed && selected.includes("typescript"))
+        config.hasReferences = hasProjectReferences(projectDir);
+      const update = updatePackageJson(projectDir, config, options.isNew, installed);
+      if (!update.success) return { results, error: `package.json: ${update.error}` };
+      showPackageUpdate(update, options.isNew, logRef);
+      return { results, scripts: update.scripts };
+    } catch (error) {
+      return { results, error: error.message };
     }
-    if (!isNew && selected.every((id) => id === "gitignore")) return { results };
-    // pnpm 実行後は依存バージョンが変わるため、スクリプトを再判定する。
-    const update = updatePackageJson(projectDir, config, isNew, installed ? undefined : scripts);
-    if (!update.success) return { results, error: `package.json: ${update.error}` };
-    return { results, scripts: update.scripts };
   }
 
   return {

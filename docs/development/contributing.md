@@ -58,7 +58,9 @@ common-utils/
 │       ├── ui/           # UI 表示 (theme / prompts / display)
 │       ├── utils/        # エラー・プロセス終了処理 (errors)
 │       ├── config-files-data.js  # 設定ファイル定義
-│       ├── config-files.js       # 設定ファイル操作
+│       ├── config-files.js       # ファイル状態の取得・検証・書き込み
+│       ├── config-plan.js        # 設定の組み合わせ判定と適用計画
+│       ├── json.js               # JSON の差分編集
 │       ├── dependencies.js       # 依存関係の収集とバージョン解決
 │       ├── gitignore.js          # .gitignore の作成・追記
 │       └── package.js    # package.json 操作

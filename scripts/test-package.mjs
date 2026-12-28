@@ -35,10 +35,13 @@ const name = "@katsu996/common-utils";
 const cli = join(app, "node_modules", name, "bin/config.js");
 const apply = (cwd, ids) => run(cwd, process.execPath, cli, "update", "-c", ids);
 
-function testPackageExports(tarball) {
+function setupConsumer(tarball) {
   mkdirSync(join(app, "src"), { recursive: true });
   writeFileSync(join(app, "package.json"), '{"name":"consumer","type":"module"}');
   run(app, "pnpm", "add", "-D", tarball);
+}
+
+function testPackageExports() {
   run(app, "pnpm", "exec", "katsu-config", "list");
   const require = createRequire(join(app, "package.json"));
   const pkg = require(`${name}/package.json`);
@@ -56,6 +59,28 @@ function testPackageExports(tarball) {
       file.endsWith(".d.ts.map"),
     ),
   );
+}
+
+function testCliInit() {
+  execFileSync(process.execPath, [cli, "init", "-c", "vite,typescript,mise"], {
+    cwd: root,
+    env: { ...process.env, CI: "true" },
+    input: "demo\r",
+    timeout: 120000,
+  });
+  const dir = join(root, "demo");
+  assert.ok(readFileSync(join(dir, "mise.toml"), "utf8").includes("[tools]"));
+  run(dir, "pnpm", "type-check");
+  run(dir, "pnpm", "build");
+}
+
+function testGeneratedFormatting(linter) {
+  const dir = join(root, linter);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "package.json"), "{}\n");
+  apply(dir, `${linter},typescript,vite,vitest`);
+  run(dir, "pnpm", "format:check");
+  if (linter === "biome") run(dir, "pnpm", "check");
 }
 
 function testGeneratedConfigs() {
@@ -235,11 +260,20 @@ function testLegacyVitest() {
   run(legacy, "git", "add", "dist/manifest.json");
 }
 
-try {
-  testPackageExports(packPackage());
+// 同じ利用側プロジェクトで、コピーした設定の再構築から継承への切り替えまでを確認する。
+function testConsumerLifecycle() {
   testGeneratedConfigs();
   testCleanCheckout();
   testSharedConfigs();
+}
+
+try {
+  setupConsumer(packPackage());
+  testPackageExports();
+  testCliInit();
+  testGeneratedFormatting("biome");
+  testGeneratedFormatting("oxc");
+  testConsumerLifecycle();
   testReactTemplate();
   testLegacyTypeScript();
   testLegacyVitest();

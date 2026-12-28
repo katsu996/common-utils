@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { createTempDirectory } from "./temp-directory";
+import { createTempDirectory, installMockDependency } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
 const { collectDependencies } = require("../bin/cli/dependencies");
@@ -50,10 +50,18 @@ describe("dependencies", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("containSubset"));
   });
 
+  it.each(["catalog:", "catalog:legacy"])("%s は導入済みの実体で互換版を決定する", (vitest) => {
+    const dir = createTempDirectory();
+    const pkg = { devDependencies: { vitest } };
+    expect(() => collectDependencies(["typescript"], pkg, dir)).toThrow("pnpm install");
+    installMockDependency(dir, "vitest", "3.2.6");
+    expect(collectDependencies(["typescript"], pkg, dir)).toContain("typescript@6.0.3");
+    expect(collectDependencies(["vitest"], pkg, dir)).toEqual(["@vitest/coverage-v8@3.2.6"]);
+  });
+
   it("TypeScript 単独でも Vitest の宣言と異なる実体から互換版を選ばない", () => {
     const dir = createTempDirectory();
-    fs.mkdirSync(path.join(dir, "node_modules/vitest"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "node_modules/vitest/package.json"), '{"version":"3.2.6"}');
+    installMockDependency(dir, "vitest", "3.2.6");
     const pkg = { devDependencies: { vitest: "4.1.12" } };
     expect(() => collectDependencies(["typescript"], pkg, dir)).toThrow(/vitest.*pnpm install/);
   });

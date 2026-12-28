@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "overrides": [{ "files": ["biome.base.jsonc"], "options": { "trailingComma": "none" } }],
   "ignorePatterns": [
     "**/.git",
     "**/coverage",

@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
-import { createTempDirectory } from "./temp-directory";
+import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
 import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const packageUtils = require("../bin/cli/package");
 const { validateProjectName } = require("../bin/cli/services/project");
-
-function writePackageJson(directory, value) {
-  fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify(value, null, 2));
-}
 
 describe("package utilities", () => {
   let temporaryDirectory;
@@ -38,9 +34,7 @@ describe("package utilities", () => {
   });
 
   it("プロジェクト参照用の TypeScript の宣言と実体が異なる場合は中止する", () => {
-    const dir = path.join(temporaryDirectory, "node_modules/typescript");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "package.json"), '{"version":"5.5.4"}');
+    installMockDependency(temporaryDirectory, "typescript", "5.5.4");
     expect(() =>
       packageUtils.collectScripts(
         { selected: ["typescript"], hasReferences: true },
@@ -109,6 +103,33 @@ describe("package utilities", () => {
     expect(updated.dependencies.commander).toBe("15.0.0");
     expect(updated.dependencies.shared).toBe("workspace:*");
     expect(updated.devDependencies.vite).toBe("^8.2.1");
+  });
+
+  it("更新対象外の数値表記・タブ・CRLFと既存コマンドを維持し、再実行しても変わらない", () => {
+    const file = path.join(temporaryDirectory, "package.json");
+    const original =
+      '{\r\n\t"config": {"id": 9007199254740993},\r\n\t"scripts": {\r\n\t\t"start": "vite"\r\n\t}\r\n}\r\n';
+    fs.writeFileSync(file, original);
+    const expected = original.replace('"vite"', '"vite",\r\n\t\t"type-check": "tsc --noEmit"');
+    expect(update(["typescript"]).changed).toBe(true);
+    expect(fs.readFileSync(file, "utf8")).toBe(expected);
+    expect(update(["typescript"]).changed).toBe(false);
+    expect(fs.readFileSync(file, "utf8")).toBe(expected);
+  });
+
+  it("pnpm が1行で書いたマニフェストでも数値を丸めずスクリプトを追記する", () => {
+    const file = path.join(temporaryDirectory, "package.json");
+    fs.writeFileSync(file, '{"id":9007199254740993,"scripts":{"dev":"vite"}}\n');
+    const result = packageUtils.updatePackageJson(
+      temporaryDirectory,
+      { selected: ["vitest"] },
+      false,
+      true,
+    );
+    expect(result.success).toBe(true);
+    const text = fs.readFileSync(file, "utf8");
+    expect(text).toContain('"id": 9007199254740993');
+    expect(text).toContain('    "dev": "vite",\n    "test": "vitest",\n    "test:watch":');
   });
 
   it("新規プロジェクトの package.json に ES モジュール設定とスクリプトを追加する", () => {

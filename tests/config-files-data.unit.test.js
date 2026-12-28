@@ -40,6 +40,14 @@ describe("config file definitions", () => {
     }
   });
 
+  it("Biome は JSONC の空白やコメントに依存せず vcs だけを変更する", () => {
+    const biome = CONFIG_FILES.find((file) => file.id === "biome");
+    const source = '{ // "useIgnoreFile": true\n"vcs":{"useIgnoreFile":true}}';
+    expect(biome.contentModifier(source, { useIgnoreFile: false })).toBe(
+      '{ // "useIgnoreFile": true\n"vcs":{"useIgnoreFile":false}}',
+    );
+  });
+
   it("設定別の依存関係とスクリプトを正しく定義する", () => {
     const byId = Object.fromEntries(CONFIG_FILES.map((file) => [file.id, file]));
 
