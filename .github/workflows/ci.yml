@@ -31,21 +31,22 @@ jobs:
         with:
           node: ${{ matrix.node }}
 
+      # Node 24 は publish --dry-run の prepublishOnly で check と build を実行する。
       - uses: oven-sh/setup-bun@v2
+        if: matrix.node != env.NODE_VERSION
         with:
           bun-version: "1"
 
       - name: Verify Bun version
+        if: matrix.node != env.NODE_VERSION
         run: |
           bun_version=$(bun --version)
           echo "Bun $bun_version"
           test "${bun_version%%.*}" = 1
 
-      - name: Type check
-        run: pnpm type-check
-
-      - name: Lint and format check
-        run: pnpm fix:check
+      - name: Type check and verify Bun lint and format scripts
+        if: matrix.node != env.NODE_VERSION
+        run: pnpm type-check && pnpm fix:check
 
       - name: Run tests with coverage and JUnit results
         run: |
