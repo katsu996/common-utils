@@ -18,11 +18,16 @@ describe("config files", () => {
   const read = (name) => fs.readFileSync(file(name), "utf8");
   let options;
   function apply(id, selected = [id]) {
-    const plan = planConfigFiles(dir, selected, checkConfigFileStatus(dir, options));
+    const plan = planConfigFiles(
+      dir,
+      selected,
+      checkConfigFileStatus(dir, options),
+      options.dryRun,
+    );
     return applyConfigFile(
       plan.files.find((entry) => entry.id === id),
       dir,
-      { ...plan, ...options },
+      plan,
     );
   }
   beforeEach(() => {
@@ -83,6 +88,38 @@ describe("config files", () => {
     expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toEqual(types);
   });
 
+  it("dry-run でも新規 .gitignore を反映した Biome 設定を計画する", () => {
+    const plan = planConfigFiles(dir, ["biome", "gitignore"], undefined, true);
+    expect(plan.files[0].content).toContain('"useIgnoreFile": true');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("複数の設定がある場合は Vite と Vitest それぞれの探索順を使う", () => {
+    fs.writeFileSync(file("vite.config.ts"), "export default {}");
+    fs.writeFileSync(file("vite.config.js"), "export default {}");
+    fs.writeFileSync(file("vitest.config.js"), "export default {test:{globals:false}}");
+    fs.copyFileSync(
+      path.resolve(import.meta.dirname, "../vitest.config.base.mts"),
+      file("vitest.config.mts"),
+    );
+    options = { overwrite: true };
+    expect(apply("vite")).toMatchObject({ action: "keep", file: "vite.config.js" });
+    apply("typescript");
+    expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
+  });
+
+  it("Vitest のフォールバック先を Vite 本体の探索順で誤判定しない", () => {
+    fs.copyFileSync(
+      path.resolve(import.meta.dirname, "../vite.config.base.mts"),
+      file("vite.config.js"),
+    );
+    fs.writeFileSync(file("vite.config.mts"), "export default {test:{globals:false}}");
+    expect(apply("vitest")).toMatchObject({
+      action: "keep",
+      warning: expect.stringContaining("vite.config.mts"),
+    });
+  });
+
   it("独自 Vite 設定を隠す Vitest 設定やグローバル型は作らない", () => {
     fs.writeFileSync(file("vite.config.mts"), "export default {test: {globals: false}}");
     expect(apply("vitest")).toMatchObject({
@@ -139,10 +176,18 @@ describe("config files", () => {
   it("上書き指定でも設定ファイルと同名のディレクトリは拒否する", () => {
     fs.mkdirSync(file("tsconfig.json"));
     options = { overwrite: true };
-    expect(apply("typescript")).toMatchObject({
-      success: false,
-      error: expect.stringContaining("通常ファイルではありません"),
-    });
+    expect(() => apply("typescript")).toThrow("通常ファイルではありません");
+  });
+
+  it("選択中と計画後のどちらで編集されても同名のファイルを上書きしない", () => {
+    fs.writeFileSync(file("tsconfig.json"), "{}");
+    const status = checkConfigFileStatus(dir, { overwrite: true });
+    const plan = planConfigFiles(dir, ["typescript"], status);
+    const original = '{"compilerOptions":{"jsx":"react-jsx"}}';
+    fs.writeFileSync(file("tsconfig.json"), original);
+    expect(() => planConfigFiles(dir, ["typescript"], status)).toThrow("状態が変わりました");
+    expect(applyConfigFile(plan.files[0], dir, plan)).toMatchObject({ success: false });
+    expect(read("tsconfig.json")).toBe(original);
   });
 
   it("計画後に作成された設定ファイルを上書きしない", () => {

@@ -116,7 +116,7 @@ describe("project service", () => {
     expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc -b --noEmit");
   });
 
-  it("gitignore を Biome より先に適用し、選択順に作成と更新を報告する", async () => {
+  it("gitignore の作成計画を Biome に反映し、選択順に作成と更新を報告する", async () => {
     fs.writeFileSync(file("package.json"), "{}");
     fs.writeFileSync(file("vite.config.ts"), "original");
     const { results } = await service.applyProject(
@@ -160,25 +160,56 @@ describe("project service", () => {
 
   it("gitignore 単独の更新では依存の導入や package.json の書き換えをしない", async () => {
     fs.writeFileSync(file("package.json"), "{}");
-    const { packageUpdateResult } = await service.applyProject(dir, ["gitignore"], {});
-    expect(packageUpdateResult.success).toBe(true);
+    const result = await service.applyProject(dir, ["gitignore"], {});
+    expect(result.error).toBeUndefined();
+    expect(result.results[0].success).toBe(true);
     expect(spawnFn).not.toHaveBeenCalled();
     expect(read("package.json")).toBe("{}");
   });
 
+  it("後続のテンプレートの読み取りに失敗したら何も適用しない", async () => {
+    const readFile = fs.readFileSync;
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation((name, ...args) => {
+      if (path.basename(name) === "mise.toml") throw new Error("missing template");
+      return readFile(name, ...args);
+    });
+    try {
+      await expect(
+        service.applyProject(dir, ["gitignore", "typescript", "mise"], {}),
+      ).rejects.toThrow("missing template");
+      expect(fs.readdirSync(dir)).toEqual([]);
+      expect(spawnFn).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("書き込み時の失敗を結果に含め、以降の処理を止める", async () => {
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    try {
+      const result = await service.applyProject(dir, ["typescript", "gitignore"], {});
+      expect(result.error).toContain("一部の設定処理に失敗");
+      expect(result.results).toEqual([
+        { file: "tsconfig.json", success: false, error: "disk full" },
+      ]);
+      expect(fs.readdirSync(dir)).toEqual([]);
+      expect(spawnFn).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it.each([".gitignore", "tsconfig.json"])(
-    "%s の失敗と成功した結果を保持し、導入とマニフェスト変更を止める",
+    "%s がディレクトリなら、他のファイルを書き込む前に止める",
     async (name) => {
       fs.mkdirSync(file(name));
       fs.writeFileSync(file("package.json"), "{}");
-      const { results, packageUpdateResult } = await service.applyProject(
-        dir,
-        ["typescript", "gitignore"],
-        {},
+      await expect(service.applyProject(dir, ["typescript", "gitignore"], {})).rejects.toThrow(
+        "通常ファイルではありません",
       );
-      expect(results).toContainEqual(expect.objectContaining({ file: name, success: false }));
-      expect(results).toContainEqual(expect.objectContaining({ success: true }));
-      expect(packageUpdateResult).toBeUndefined();
+      expect(fs.readdirSync(dir).sort()).toEqual([name, "package.json"].sort());
       expect(spawnFn).not.toHaveBeenCalled();
       expect(read("package.json")).toBe("{}");
     },

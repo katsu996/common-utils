@@ -5,8 +5,14 @@ const { readPackageJson, updatePackageJson } = require("../package");
 const { log } = require("@clack/prompts");
 const { theme } = require("../ui/theme");
 const { applyConfigFile, planConfigFiles } = require("../config-files");
-const { updateGitignore } = require("../gitignore");
 const { collectDependencies, verifyInstalledVitest } = require("../dependencies");
+
+/**
+ * @typedef {Object} ProjectResult
+ * @property {import('../config-files').ConfigFileResult[]} results
+ * @property {Record<string, string>} [scripts]
+ * @property {string} [error]
+ */
 
 function validateProjectName(value) {
   if (!value?.trim()) return;
@@ -82,19 +88,25 @@ function createProjectService(dependencies = {}) {
     logRef.success("依存関係のインストールが完了しました");
   }
 
-  /** @param {{status?: ReturnType<typeof import('../config-files').checkConfigFileStatus>, isNew?: boolean, dryRun?: boolean, skipInstall?: boolean}} options */
+  /**
+   * @param {{status?: import('../config-files').ConfigFileStatus[], isNew?: boolean, dryRun?: boolean, skipInstall?: boolean}} options
+   * @returns {Promise<ProjectResult>}
+   */
   async function applyProject(projectDir, selected, pkg, options = {}) {
     const { status, isNew, dryRun, skipInstall } = options;
     const missing = collectDependencies(selected, pkg, projectDir, {
       skipInstall,
       warn: logRef.warning,
     });
-    const plan = planConfigFiles(projectDir, selected, status);
-    plan.dryRun = dryRun;
+    const plan = planConfigFiles(projectDir, selected, status, dryRun);
     if (plan.warning) logRef.warning(plan.warning);
-    const results = applyConfigFiles(projectDir, plan);
-    if (results.some((result) => !result.success))
-      return { results, packageUpdateResult: undefined };
+    const results = [];
+    for (const file of plan.files) {
+      const result = applyConfigFile(file, projectDir, plan);
+      results.push(result);
+      if (!result.success)
+        return { results, error: "一部の設定処理に失敗しました。出力を確認してください" };
+    }
     if (isNew || missing.length || skipInstall) {
       try {
         await installDependencies(projectDir, missing, { dryRun, skipInstall });
@@ -108,11 +120,10 @@ function createProjectService(dependencies = {}) {
         throw error;
       }
     }
-    const packageUpdateResult =
-      isNew || selected.some((id) => id !== "gitignore")
-        ? updatePackageJson(projectDir, plan, isNew)
-        : { success: true };
-    return { results, packageUpdateResult };
+    if (!isNew && selected.every((id) => id === "gitignore")) return { results };
+    const update = updatePackageJson(projectDir, plan, isNew);
+    if (!update.success) return { results, error: `package.json: ${update.error}` };
+    return { results, scripts: update.scripts };
   }
 
   return {
@@ -120,16 +131,6 @@ function createProjectService(dependencies = {}) {
     installDependencies,
     applyProject,
   };
-}
-
-function applyConfigFiles(projectDir, plan) {
-  // Biome は .gitignore の有無で内容が変わるため先に処理する。
-  const ignore = plan.selected.includes("gitignore") && updateGitignore(projectDir, plan);
-  const results = plan.files
-    .filter(({ id }) => id !== "gitignore")
-    .map((file) => applyConfigFile(file, projectDir, plan));
-  if (ignore) results.push({ ...ignore, file: ".gitignore" });
-  return results;
 }
 
 const projectService = createProjectService();

@@ -1,40 +1,22 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { packageRoot } = require("./config-files-data");
-
-function updateGitignore(projectDir, { dryRun = false } = {}) {
-  try {
-    const file = path.join(projectDir, ".gitignore");
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (stat && !stat.isFile()) throw new Error(".gitignore が通常ファイルではありません");
-    const template = fs.readFileSync(path.join(packageRoot, ".gitignore.template"), "utf8");
-    const content = stat ? fs.readFileSync(file, "utf8") : "";
-    const existing = new Set(content.split(/\r?\n/));
-    const added = template
-      .split(/\r?\n/)
-      .filter((line) => line && !line.startsWith("#") && !existing.has(line));
-    const result = { success: true, added, action: stat ? "append" : "create" };
-    if (!added.length) return { ...result, action: "keep" };
-    // ディレクトリの除外は配下の否定パターンも無効にするため、競合を推測しない。
-    if (/^!/m.test(content)) {
-      return {
-        ...result,
-        added: [],
-        action: "keep",
-        warning: `否定パターンがあるため .gitignore への追記を保留しました。手動で確認してください: ${added.join(", ")}`,
-      };
-    }
-    if (dryRun) return { ...result, dryRun: true };
-    if (stat) {
-      const separator = content && !content.endsWith("\n") ? "\n" : "";
-      fs.appendFileSync(file, `${separator}${added.join("\n")}\n`);
-    } else {
-      fs.writeFileSync(file, template, { flag: "wx" });
-    }
-    return result;
-  } catch (error) {
-    return { success: false, error: error.message };
+function planGitignore(template, content) {
+  // Git は先頭の BOM を無視する。追記先のバイト列は変更しない。
+  const normalized = (content ?? "").replace(/^\uFEFF/, "");
+  const existing = new Set(normalized.split(/\r?\n/));
+  const added = template
+    .split(/\r?\n/)
+    .filter((line) => line && !line.startsWith("#") && !existing.has(line));
+  if (!added.length) return { action: "keep", added };
+  // ディレクトリの除外は配下の否定パターンも無効にするため、競合を推測しない。
+  if (/^!/m.test(normalized)) {
+    return {
+      action: "keep",
+      added: [],
+      warning: `否定パターンがあるため .gitignore への追記を保留しました。手動で確認してください: ${added.join(", ")}`,
+    };
   }
+  if (content === undefined) return { action: "create", added, content: template };
+  const separator = normalized && !normalized.endsWith("\n") ? "\n" : "";
+  return { action: "append", added, content: `${separator}${added.join("\n")}\n` };
 }
 
-module.exports = { updateGitignore };
+module.exports = { planGitignore };

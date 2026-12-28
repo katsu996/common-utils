@@ -20,6 +20,7 @@ function createInitCommand({
       isNew: true,
     });
     showProjectResults(result, { ...options, projectName, projectDir });
+    if (result.error) throw new Error(result.error);
   };
 }
 

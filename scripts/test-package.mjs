@@ -39,6 +39,7 @@ function testPackageExports(tarball) {
   mkdirSync(join(app, "src"), { recursive: true });
   writeFileSync(join(app, "package.json"), '{"name":"consumer","type":"module"}');
   run(app, "pnpm", "add", "-D", tarball);
+  run(app, "pnpm", "exec", "katsu-config", "list");
   const require = createRequire(join(app, "package.json"));
   const pkg = require(`${name}/package.json`);
   for (const key of Object.keys(pkg.exports)) require.resolve(name + key.slice(1));
@@ -185,6 +186,17 @@ function testReactTemplate() {
   expectFailure(react, /TS2322/, "type-check");
 }
 
+function testLegacyTypeScript() {
+  const dir = join(root, "ts54");
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), '{"name":"ts54","type":"module"}');
+  run(dir, "pnpm", "add", "-D", "--save-exact", "typescript@5.4.5");
+  writeFileSync(join(dir, "src/value.ts"), "export const value = 42;");
+  writeFileSync(join(dir, "src/index.ts"), 'export {value} from "@/value";');
+  apply(dir, "typescript");
+  run(dir, "pnpm", "type-check");
+}
+
 function testLegacyVitest() {
   const legacy = join(root, "legacy");
   mkdirSync(join(legacy, "src"), { recursive: true });
@@ -229,6 +241,7 @@ try {
   testCleanCheckout();
   testSharedConfigs();
   testReactTemplate();
+  testLegacyTypeScript();
   testLegacyVitest();
 } finally {
   rmSync(root, { recursive: true, force: true });

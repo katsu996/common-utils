@@ -5,8 +5,16 @@ import { createRequire } from "node:module";
 import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
-const { updateGitignore } = require("../bin/cli/gitignore");
-const { checkConfigFileStatus } = require("../bin/cli/config-files");
+const {
+  checkConfigFileStatus,
+  planConfigFiles,
+  applyConfigFile,
+} = require("../bin/cli/config-files");
+
+function updateGitignore(dir, { dryRun = false } = {}) {
+  const plan = planConfigFiles(dir, ["gitignore"], undefined, dryRun);
+  return applyConfigFile(plan.files[0], dir, plan);
+}
 
 describe("gitignore", () => {
   let dir, file;
@@ -32,16 +40,18 @@ describe("gitignore", () => {
     },
   );
 
-  it("否定パターンがある場合は競合する追記を保留する", () => {
-    const original = "dist/*\n!dist/manifest.json\n";
-    fs.writeFileSync(file, original);
-    expect(updateGitignore(dir)).toMatchObject({
-      action: "keep",
-      added: [],
-      warning: expect.stringContaining("dist"),
-    });
-    expect(fs.readFileSync(file, "utf8")).toBe(original);
-  });
+  it.each(["dist/*\n!dist/manifest.json\n", "\uFEFF!dist/manifest.json\n"])(
+    "否定パターンがある場合は競合する追記を保留する: %j",
+    (original) => {
+      fs.writeFileSync(file, original);
+      expect(updateGitignore(dir)).toMatchObject({
+        action: "keep",
+        added: [],
+        warning: expect.stringContaining("dist"),
+      });
+      expect(fs.readFileSync(file, "utf8")).toBe(original);
+    },
+  );
 
   it("dry-run では作成せず、通常実行ではテンプレートから作成する", () => {
     expect(updateGitignore(dir, { dryRun: true })).toMatchObject({ success: true, dryRun: true });
@@ -64,7 +74,7 @@ describe("gitignore", () => {
       expect(checkConfigFileStatus(dir).find((entry) => entry.id === "gitignore").exists).toBe(
         exists,
       );
-      expect(updateGitignore(dir)).toMatchObject({ success: false, error: "permission denied" });
+      expect(() => updateGitignore(dir)).toThrow("permission denied");
       expect(fs.existsSync(file)).toBe(exists);
     },
   );

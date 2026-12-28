@@ -47,6 +47,7 @@ pnpm dlx @katsu996/common-utils update -c typescript,biome,vitest
 
 - 読み取り可能な正しい `package.json` が必要です。依存バージョンやスクリプトの値が文字列でなければ書き込み前に中止します。対話画面の初期選択は既存の設定のみです。Linter がなければ「使用しない」が既定で、Linter だけの導入も可能です。
 - 既存設定は既定で保持します。置換する場合はバックアップを取り、`katsu-config update -c mise --overwrite --dry-run` のように対象を絞ってから `--dry-run` を外してください。別拡張子の Vite/Vitest 設定、`biome.json`、`oxlint.config.ts` は置換しません。
+- 書き込み前に選択した全設定のファイル種別と変更の有無を確認し、必要なテンプレートを読み込みます。選択後の編集や差し替えを検出した場合は中止します。書き込み直前にも再確認します。
 - インストールに失敗したら原因を解消し、同じ ID で `update` を再実行します。既存設定でも不足する依存やスクリプトを補完します。ファイルの書き込みやパッケージの更新に失敗した場合、終了コードは `1` です。適用済みの変更は自動的には元に戻りません。
 
 ## 設定一覧（`list`）
@@ -65,12 +66,12 @@ CLI の生成ファイルは独立したコピーです。既に宣言された�
 
 ### 設定の組み合わせと例外
 
-- **TypeScript**: 生成時に `node`、Vitest のグローバル API を使う構成では `vitest/globals` の型を有効にします。適用後のルート `tsconfig.json` にプロジェクト参照がある場合は `tsc -b --noEmit` を使います。保持する設定はコメントや末尾カンマを含む JSONC として読み取り、`typescript` 選択時に解析できなければ書き込み前に中止します。既存の指定やその範囲を満たすインストール済みバージョンから TypeScript 5.6 以上と確認できない場合は、このスクリプトを追加しません。既存の `type-check` が `tsc --noEmit` の場合は手動で変更してください。
+- **TypeScript**: 独立したコピーの `@/*` は TypeScript 5.4 でも使える `./src/*` に設定します。生成時に `node`、Vitest のグローバル API を使う構成では `vitest/globals` の型を有効にします。適用後のルート `tsconfig.json` にプロジェクト参照がある場合は `tsc -b --noEmit` を使います。保持する設定はコメントや末尾カンマを含む JSONC として読み取り、`typescript` 選択時に解析できない場合やルートがオブジェクトでない場合は書き込み前に中止します。既存の指定やその範囲を満たすインストール済みバージョンから TypeScript 5.6 以上と確認できない場合は、このスクリプトを追加しません。既存の `type-check` が `tsc --noEmit` の場合は手動で変更してください。
 - **Vitest**: 先に CLI で作成した Vitest 設定がテンプレートと同じ場合も、新規生成する `tsconfig.json` に `vitest/globals` を追加します。逆に既存の `tsconfig.json` を保持する場合は自動編集しません。グローバル API を使うときは、案内に従い対象の `compilerOptions.types` に `vitest/globals` を追加してください。
-- **Vite との併用**: CLI テンプレートとは異なる Vite 設定がある場合、プラグインや `test` 設定を隠さないように `vitest.config.ts` の新規作成を保留します。依存とスクリプトは補完します。必要な `test` 設定は既存の Vite 設定に追加してください。
+- **Vite との併用**: 複数の設定がある場合、Vite は `js → mjs → ts → cjs → mts → cts`、Vitest は `ts → mts → cts → js → mjs → cjs` の順で判定します。Vitest は `vitest.config.*` がない場合も同じ順序で `vite.config.*` を探します。Vitest が読み込む Vite 設定が CLI テンプレートと異なる場合、プラグインや `test` 設定を隠さないように `vitest.config.ts` の新規作成を保留します。依存とスクリプトは補完します。必要な `test` 設定は既存の Vite 設定に追加してください。
 - **Vitest 3 と TypeScript**: Vitest 3 を検出した場合、新規の TypeScript は `6.0.3` を使用します。TypeScript 7 では `@types/chai` と `containSubset` の型定義が衝突するためです。既存の TypeScript 7 は変更せず警告します。必要に応じて Vitest とカバレッジを一緒に 4 系へ更新するか、TypeScript 6.0.3 を使用してください。
-- **カバレッジ**: Vitest と `@vitest/coverage-v8` の一方があれば、その固定バージョンまたは宣言範囲を満たすインストール済みバージョンに合わせて他方を追加します。古い `node_modules` などで特定できないときは先に `pnpm install` を実行してください。既存の両者に不一致が判明した場合は `--skip-install` でも自動変更せずに中止します。依存導入後にも両者のバージョンを確認します。
+- **カバレッジ**: Vitest と `@vitest/coverage-v8` の一方があれば、その固定バージョンまたは宣言範囲を満たすインストール済みバージョンに合わせて他方を追加します。古い `node_modules` などで特定できないときは先に `pnpm install` を実行してください。固定バージョンの宣言が一致していても、両方がインストール済みなら実体を比較します。不一致が判明した場合は `--skip-install` でも自動変更せずに中止します。依存導入後にも両者のバージョンを確認します。
 - **OXC**: 生成する Oxlint 設定で `node_modules`、`dist`、`build`、`coverage` を除外します。`.gitignore` は不要です。
-- **Git**: `gitignore` 選択時のみ `.gitignore` を作成・追記し、`--dry-run` では追加予定を表示します。既存の `!` で始まる例外を無効にしないよう、否定パターンがある場合は追記を保留します。表示された候補を確認して必要な行だけ手動で追加してください。
+- **Git**: `gitignore` 選択時のみ `.gitignore` を作成・追記し、`--dry-run` では追加予定を表示します。先頭の UTF-8 BOM は判定時に無視します。既存の `!` で始まる例外を無効にしないよう、否定パターンがある場合は追記を保留します。表示された候補を確認して必要な行だけ手動で追加してください。
 
 [旧バージョンからの移行](../guides/migration.md)も参照してください。

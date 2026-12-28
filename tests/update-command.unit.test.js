@@ -15,9 +15,7 @@ describe("updateCommand", () => {
     dir = createTempDirectory();
     fs.writeFileSync(path.join(dir, "package.json"), '{"name":"demo"}');
     project = {
-      applyProject: vi
-        .fn()
-        .mockResolvedValue({ results: [], packageUpdateResult: { success: true } }),
+      applyProject: vi.fn().mockResolvedValue({ results: [] }),
     };
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -69,7 +67,7 @@ describe("updateCommand", () => {
   it("package.json の書き込み失敗をエラーとして扱う", async () => {
     project.applyProject.mockResolvedValue({
       results: [],
-      packageUpdateResult: { success: false, error: "write failed" },
+      error: "package.json: write failed",
     });
     await expect(update()()).rejects.toThrow("package.json: write failed");
   });

@@ -15,7 +15,7 @@
 }
 ```
 
-`@/*` は `${configDir}/src/*` に解決します（TypeScript 5.5 以上）。`configDir` は継承元パッケージではなく、利用側の設定ディレクトリです。
+`@/*` は `${configDir}/src/*` に解決します（TypeScript 5.5 以上）。`configDir` は継承元パッケージではなく、利用側の設定ディレクトリです。CLI で生成する独立した `tsconfig.json` では、TypeScript 5.4 でも解決できる `./src/*` を使用します。
 
 共有設定は `types` を固定しません。Node.js API を使う場合は `@types/node` を導入し、`compilerOptions.types` に `"node"` を指定してください。Vitest のグローバル API も使う場合は `"types": ["node", "vitest/globals"]` とします。
 

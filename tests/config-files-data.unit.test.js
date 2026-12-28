@@ -25,18 +25,12 @@ describe("config file definitions", () => {
     }
   });
 
-  it("通常の設定ファイルは実在するテンプレートを参照する", () => {
-    const standardFiles = CONFIG_FILES.filter((file) => file.id !== "gitignore");
-
-    for (const file of standardFiles) {
+  it("すべての設定ファイルは実在するテンプレートを参照する", () => {
+    for (const file of CONFIG_FILES) {
       expect(file.source).toEqual(expect.any(String));
       expect(fs.existsSync(file.source)).toBe(true);
       expect(path.dirname(file.source).startsWith(packageRoot)).toBe(true);
     }
-
-    expect(CONFIG_FILES.find((file) => file.id === "gitignore")).toMatchObject({
-      source: null,
-    });
   });
 
   it("すべての導入対象には固定バージョンがある", () => {

@@ -14,9 +14,7 @@ describe("initCommand", () => {
     };
     project = {
       createViteProject: vi.fn().mockResolvedValue({ name: "demo" }),
-      applyProject: vi
-        .fn()
-        .mockResolvedValue({ results: [], packageUpdateResult: { success: true } }),
+      applyProject: vi.fn().mockResolvedValue({ results: [] }),
     };
     output = vi.spyOn(console, "log").mockImplementation(() => {});
     init = createInitCommand({ prompts, project, processRef: { cwd: () => "/workspace" } });
@@ -55,6 +53,7 @@ describe("initCommand", () => {
   it("設定失敗時は開始方法を表示しない", async () => {
     project.applyProject.mockResolvedValue({
       results: [{ success: false, file: ".gitignore", error: "write failed" }],
+      error: "一部の設定処理に失敗しました",
     });
     await expect(init()).rejects.toThrow("一部の設定処理に失敗");
     expect(output.mock.calls.flat().join("\n")).not.toContain("cd sample-app");
