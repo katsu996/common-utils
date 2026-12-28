@@ -120,6 +120,27 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
+  it.each([[], ["--skip-install"], ["--dry-run"]])(
+    "宣言の一致だけでは実体の不一致を見逃さない: %j",
+    (...args) => {
+      fs.writeFileSync(
+        file("package.json"),
+        JSON.stringify({ devDependencies: { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" } }),
+      );
+      for (const [name, version] of [
+        ["vitest", "4.1.12"],
+        ["@vitest/coverage-v8", "3.2.6"],
+      ]) {
+        fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
+        fs.writeFileSync(file(`node_modules/${name}/package.json`), JSON.stringify({ version }));
+      }
+      const result = run("update", "-c", "vitest,gitignore", ...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("揃えて");
+      expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
+    },
+  );
+
   it("--skip-install でも未導入の Vitest 3 の範囲と TypeScript 7 の組み合わせを案内する", () => {
     fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^3","typescript":"^7"}}');
     const result = run("-c", "vitest", "--skip-install");
@@ -145,6 +166,22 @@ describe("katsu-config CLI", () => {
     const result = run("update", "-c", "typescript", "--skip-install");
     expect(result.status).toBe(1);
     expect(result.stdout).not.toContain("設定が完了しました");
+  });
+
+  it("後続の対象が不正なら既存設定の上書きや .gitignore の作成をしない", () => {
+    fs.writeFileSync(file("tsconfig.json"), "{}");
+    fs.mkdirSync(file("vitest.config.ts"));
+    const result = run(
+      "update",
+      "-c",
+      "gitignore,typescript,vitest",
+      "--overwrite",
+      "--skip-install",
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("vitest.config.ts");
+    expect(read("tsconfig.json")).toBe("{}");
+    expect(fs.existsSync(file(".gitignore"))).toBe(false);
   });
 
   it("インストール失敗後の再実行でも不足分を導入する", () => {
@@ -189,13 +226,16 @@ describe("katsu-config CLI", () => {
     expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
   });
 
-  it("保持する tsconfig の JSONC が壊れていたら書き込み前に中止する", () => {
-    fs.writeFileSync(file("tsconfig.json"), '{"references": [');
-    const result = run("-c", "typescript,gitignore", "--skip-install");
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("tsconfig.json");
-    expect(fs.existsSync(file(".gitignore"))).toBe(false);
-  });
+  it.each(['{"references": [', "null", "[]", "true"])(
+    "保持する tsconfig が不正なら書き込み前に中止する: %s",
+    (raw) => {
+      fs.writeFileSync(file("tsconfig.json"), raw);
+      const result = run("-c", "typescript,gitignore", "--skip-install");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("tsconfig.json");
+      expect(fs.existsSync(file(".gitignore"))).toBe(false);
+    },
+  );
 
   it("既存設定と新規設定のスクリプトを補完する", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");

@@ -19,8 +19,6 @@ jobs:
           fetch-depth: 0 # 全履歴を取得してdiffを確認
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
-
       - name: Check changed files
         id: changed-files
         run: |
@@ -50,40 +48,18 @@ jobs:
             echo "package_changed=false" >> $GITHUB_OUTPUT
           fi
 
+      - uses: ./.github/actions/setup
+        if: steps.changed-files.outputs.package_changed == 'true'
+
       - name: Validate package.json changes
         id: manifest
         if: steps.changed-files.outputs.package_changed == 'true'
         run: |
-          echo "🔍 Validating package.json changes..."
-
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          OLD_VERSION=$(git show "$BASE_SHA:package.json" | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
-
-          NEW_VERSION=$(node -pe "require('./package.json').version")
-
-          echo "Current version: $NEW_VERSION"
-          echo "Previous version: $OLD_VERSION"
-
-          if [ "$OLD_VERSION" != "$NEW_VERSION" ]; then
-            echo "📈 Version changed: $OLD_VERSION -> $NEW_VERSION"
-
-            # セマンティックバージョニングのチェック
-            if echo "$NEW_VERSION" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?(\+[a-zA-Z0-9.-]+)?$'; then
-              echo "✅ Valid semantic version format"
-            else
-              echo "❌ Invalid semantic version format: $NEW_VERSION"
-              exit 1
-            fi
-          else
-            echo "📄 No version change detected"
-          fi
-
-      - name: Quick check
-        id: format
-        if: steps.changed-files.outputs.source_changed == 'false'
-        run: |
-          echo "⚡ Running quick checks for non-source changes..."
-          pnpm run format:check
+          node -e '
+            const { version } = require("./package.json");
+            if (!require("semver").valid(version)) throw new Error(`Invalid version: ${version}`);
+            console.log(`Valid version: ${version}`);
+          '
 
       - name: Comment PR
         uses: actions/github-script@v9
@@ -108,9 +84,8 @@ jobs:
               let body = `${marker}\n🤖 **PR Check Results**\n\n`;
               body += `- **Source files changed**: ${sourceChanged ? '✅ Yes' : '📄 No'}\n`;
               body += `- **Package.json changed**: ${packageChanged ? '📦 Yes' : '📄 No'}\n`;
-              body += '- **Version validation**: ${{ steps.manifest.outcome }}\n';
-              body += '- **Format check**: ${{ steps.format.outcome }}\n\n';
-              body += 'Type-check, lint, tests and build are reported separately by CI.\n';
+              body += '- **Version validation**: ${{ steps.manifest.outcome }}\n\n';
+              body += 'Type-check, lint, format, tests and build are reported separately by CI.\n';
 
               body += '\n---\n';
               body += `🔍 [View workflow run](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;

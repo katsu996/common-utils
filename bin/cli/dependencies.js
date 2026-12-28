@@ -47,10 +47,11 @@ function checkPair(runner, provider) {
   }
 }
 
-function verifyInstalledVitest(projectDir) {
+function verifyInstalledVitest(projectDir, { required = true } = {}) {
   const runner = installedVersion(projectDir, "vitest");
   const provider = installedVersion(projectDir, coverage);
-  if (!runner || !provider) throw new Error(`vitest と ${coverage} の導入を確認できません`);
+  if (required && (!runner || !provider))
+    throw new Error(`vitest と ${coverage} の導入を確認できません`);
   checkPair(runner, provider);
 }
 
@@ -67,6 +68,8 @@ function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
     const providerSpec = dependencySpec(pkg, coverage);
     const provider = resolvedVersion(projectDir, coverage, providerSpec);
     checkPair(runner ?? runnerSpec, provider ?? providerSpec);
+    // 固定バージョンの宣言が一致しても、古い node_modules が残っている場合がある。
+    verifyInstalledVitest(projectDir, { required: false });
     if (
       !skipInstall &&
       ((runnerSpec !== undefined && !runner) || (providerSpec !== undefined && !provider))

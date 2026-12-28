@@ -73,7 +73,7 @@ describe("display", () => {
     display.showProjectResults(
       {
         results: [{ success: true, file: "preview.json", action: "create", dryRun: true }],
-        packageUpdateResult: { success: true, scripts: { test: "vitest" } },
+        scripts: { test: "vitest" },
       },
       { projectDir: "/workspace/demo", dryRun: true },
     );
@@ -82,10 +82,8 @@ describe("display", () => {
   });
 
   it("利用可能なコマンドと完了メッセージを表示する", () => {
-    display.showAvailableCommands({
-      scripts: { test: "vitest", custom: "node custom.js" },
-    });
-    display.showAvailableCommands({ scripts: {} });
+    display.showAvailableCommands({ test: "vitest", custom: "node custom.js" });
+    display.showAvailableCommands({});
     display.showCompletionMessage("sample-app");
     expect(logSpy.mock.calls.flat().join("\n")).toContain("cd sample-app");
   });

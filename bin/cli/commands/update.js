@@ -18,6 +18,7 @@ function createUpdateCommand({
 
     const result = await project.applyProject(projectDir, selected, pkg, { ...options, status });
     showProjectResults(result, options);
+    if (result.error) throw new Error(result.error);
   };
 }
 

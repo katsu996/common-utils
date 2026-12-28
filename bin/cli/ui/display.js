@@ -50,28 +50,26 @@ function showResults(results) {
 }
 
 /**
- * @param {Awaited<ReturnType<typeof import('../services/project').applyProject>>} result
+ * @param {import('../services/project').ProjectResult} result
  * @param {{projectDir?: string, projectName?: string, dryRun?: boolean, skipInstall?: boolean}} options
  */
 function showProjectResults(result, options) {
-  const { results, packageUpdateResult } = result;
+  const { results, error } = result;
   const { projectDir, projectName, dryRun, skipInstall } = options;
   if (projectDir) {
     log.info(dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果");
     log.info(`Viteプロジェクト: ${theme.path(projectDir)}`);
   }
   showResults(results);
-  if (packageUpdateResult?.error) throw new Error(`package.json: ${packageUpdateResult.error}`);
-  if (!packageUpdateResult?.success)
-    throw new Error("一部の設定処理に失敗しました。出力を確認してください");
-  showAvailableCommands(packageUpdateResult);
+  if (error) return;
+  showAvailableCommands(result.scripts);
   if (dryRun) log.success(theme.warning("[DRY RUN] 実際には変更は行われませんでした"));
   else if (projectName) showCompletionMessage(projectName, skipInstall);
   outro(theme.success("設定が完了しました!"));
 }
 
-function showAvailableCommands(packageUpdateResult) {
-  const scripts = packageUpdateResult.scripts;
+/** @param {Record<string, string> | undefined} scripts */
+function showAvailableCommands(scripts) {
   if (!scripts || Object.keys(scripts).length === 0) return;
 
   console.log();

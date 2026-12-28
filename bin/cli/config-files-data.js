@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-const fs = require("node:fs");
 const path = require("node:path");
 
 const packageRoot = path.resolve(__dirname, "../..");
+
+// Vitest が vite.config.* にフォールバックする場合も Vitest の探索順を使う。
+const vitestExtensions = ["ts", "mts", "cts", "js", "mjs", "cjs"];
 
 const CONFIG_FILES = [
   {
@@ -11,8 +13,10 @@ const CONFIG_FILES = [
     label: "TypeScript設定 (tsconfig.json)",
     source: path.resolve(packageRoot, "tsconfig.base.json"),
     destination: "tsconfig.json",
-    contentModifier(content, _projectDir, vitestGlobals) {
+    contentModifier(content, { vitestGlobals }) {
       const config = JSON.parse(content);
+      // 独立したコピーでは TypeScript 5.5 未満でも解決できる相対パスを使う。
+      config.compilerOptions.paths["@/*"] = ["./src/*"];
       config.compilerOptions.types = ["node"];
       if (vitestGlobals) config.compilerOptions.types.push("vitest/globals");
       return `${JSON.stringify(config, null, 2)}\n`;
@@ -29,10 +33,9 @@ const CONFIG_FILES = [
     label: "Biome設定 (biome.jsonc)",
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
-    alternatives: ["biome.json"],
-    contentModifier(content, projectDir) {
-      const ignore = fs.statSync(path.join(projectDir, ".gitignore"), { throwIfNoEntry: false });
-      return ignore?.size
+    candidates: ["biome.jsonc", "biome.json"],
+    contentModifier(content, { useIgnoreFile }) {
+      return useIgnoreFile
         ? content
         : content.replace('"useIgnoreFile": true', '"useIgnoreFile": false');
     },
@@ -52,7 +55,7 @@ const CONFIG_FILES = [
     label: "OXC設定 (.oxlintrc.json)",
     source: path.resolve(packageRoot, "oxlint.base.json"),
     destination: ".oxlintrc.json",
-    alternatives: ["oxlint.config.ts"],
+    candidates: [".oxlintrc.json", "oxlint.config.ts"],
     dependencies: ["oxlint", "oxfmt"],
     scripts: {
       lint: "oxlint",
@@ -74,7 +77,7 @@ const CONFIG_FILES = [
     label: "Vite設定 (vite.config.ts)",
     source: path.resolve(packageRoot, "vite.config.base.mts"),
     destination: "vite.config.ts",
-    alternatives: ["js", "mts", "mjs", "cts", "cjs"].map((ext) => `vite.config.${ext}`),
+    candidates: ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`),
     dependencies: ["vite"],
     scripts: {},
   },
@@ -83,7 +86,8 @@ const CONFIG_FILES = [
     label: "Vitest設定 (vitest.config.ts)",
     source: path.resolve(packageRoot, "vitest.config.base.mts"),
     destination: "vitest.config.ts",
-    alternatives: ["js", "mts", "mjs", "cts", "cjs"].map((ext) => `vitest.config.${ext}`),
+    candidates: vitestExtensions.map((ext) => `vitest.config.${ext}`),
+    fallback: vitestExtensions.map((ext) => `vite.config.${ext}`),
     dependencies: ["vitest", "@vitest/coverage-v8"],
     scripts: {
       test: "vitest",
@@ -94,7 +98,7 @@ const CONFIG_FILES = [
   {
     id: "gitignore",
     label: ".gitignore設定",
-    source: null,
+    source: path.resolve(packageRoot, ".gitignore.template"),
     destination: ".gitignore",
     dependencies: [],
     scripts: {},
