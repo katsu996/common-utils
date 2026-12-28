@@ -15,10 +15,13 @@ const CONFIG_FILES = [
     source: path.resolve(packageRoot, "tsconfig.base.json"),
     destination: "tsconfig.json",
     contentModifier(content, { vitestGlobals }) {
+      const { compilerOptions } = JSON.parse(content);
       // 独立したコピーでは TypeScript 5.5 未満でも解決できる相対パスを使う。
       const config = setJsonValue(content, ["compilerOptions", "paths", "@/*"], ["./src/*"]);
       const types = vitestGlobals ? ["node", "vitest/globals"] : ["node"];
-      return insertProperties(config, ["compilerOptions"], { types });
+      return Object.hasOwn(compilerOptions, "types")
+        ? setJsonValue(config, ["compilerOptions", "types"], types)
+        : insertProperties(config, ["compilerOptions"], { types });
     },
     dependencies: ["typescript", "@types/node"],
     referenceScript: "tsc -b --noEmit",

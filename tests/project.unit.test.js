@@ -176,6 +176,22 @@ describe("project service", () => {
     expect(JSON.parse(read("package.json"))).toEqual({ devDependencies });
   });
 
+  it.each([
+    [{ vitest: "^3", typescript: "^7" }, "containSubset"],
+    [{}, "katsu-config update -c vitest"],
+  ])("依存導入を省く際も必要な案内だけを一度表示する: %j", async (devDependencies, message) => {
+    const pkg = { devDependencies };
+    writePackageJson(dir, pkg);
+    const result = await service.applyProject(dir, ["vitest"], pkg, {
+      skipInstall: true,
+      dryRun: true,
+    });
+    expect(result.error).toBeUndefined();
+    expect(logRef.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(message));
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
   it("プロジェクト参照に対応しない TypeScript では一度だけ警告しスクリプトを追加しない", async () => {
     const pkg = { devDependencies: { typescript: "5.5.4" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));

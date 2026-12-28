@@ -132,6 +132,14 @@ describe("package utilities", () => {
     expect(text).toContain('    "dev": "vite",\n    "test": "vitest",\n    "test:watch":');
   });
 
+  it("新規プロジェクトの type: null はキーを重複させず更新する", () => {
+    writePackageJson(temporaryDirectory, { type: null });
+    expect(update(["typescript"], true).success).toBe(true);
+    const text = fs.readFileSync(path.join(temporaryDirectory, "package.json"), "utf8");
+    expect(text.match(/"type":/g)).toHaveLength(1);
+    expect(JSON.parse(text).type).toBe("module");
+  });
+
   it("新規プロジェクトの package.json に ES モジュール設定とスクリプトを追加する", () => {
     writePackageJson(temporaryDirectory, {
       name: "demo-project",

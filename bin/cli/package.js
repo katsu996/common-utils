@@ -1,9 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { applyEdits, format } = require("jsonc-parser");
+const { applyEdits, format, parseTree } = require("jsonc-parser");
 const { getConfig } = require("./config-files-data");
 const { supportsBuildMode } = require("./dependencies");
-const { insertProperties } = require("./json");
+const { insertProperties, setJsonValue } = require("./json");
 
 const dependencyKeys = [
   "dependencies",
@@ -21,6 +21,11 @@ function readManifest(projectDir) {
     const isObject = (value) =>
       value !== null && typeof value === "object" && !Array.isArray(value);
     if (!isObject(pkg)) throw new Error("オブジェクトが必要です");
+    // JSON.parse は重複キーの最後、jsonc-parser のパス検索は先頭を採用する。
+    const keys = parseTree(text)?.children?.map((entry) => entry.children?.[0]?.value) ?? [];
+    for (const key of ["scripts", "type"]) {
+      if (keys.indexOf(key) !== keys.lastIndexOf(key)) throw new Error(`${key} が重複しています`);
+    }
     for (const key of ["scripts", ...dependencyKeys]) {
       if (
         key in pkg &&
@@ -103,8 +108,12 @@ function updatePackageJson(dir, plan, isNew = false, installed = false) {
         format(text, undefined, { insertSpaces: true, tabSize: 2, insertFinalNewline: true }),
       );
     }
-    if (addType)
-      content = insertProperties(content, [], { type: "module" }, ["scripts", ...dependencyKeys]);
+    if (addType) {
+      content =
+        pkg.type === null
+          ? setJsonValue(content, ["type"], "module")
+          : insertProperties(content, [], { type: "module" }, ["scripts", ...dependencyKeys]);
+    }
     if (Object.keys(additions).length) {
       content = pkg.scripts
         ? insertProperties(content, ["scripts"], additions)

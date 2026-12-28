@@ -87,6 +87,16 @@ describe("katsu-config CLI", () => {
     },
   );
 
+  it("scripts が重複するマニフェストでは変更前に停止する", () => {
+    const source = '{"scripts":{},"scripts":{"build":"vite"}}';
+    fs.writeFileSync(file("package.json"), source);
+    const result = run("update", "-c", "typescript", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("scripts が重複");
+    expect(read("package.json")).toBe(source);
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
   it("バージョンが不明な Vitest にカバレッジを追加しない", () => {
     fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies: { vitest: "^3" } }));
     const result = run("update", "-c", "vitest,gitignore");
