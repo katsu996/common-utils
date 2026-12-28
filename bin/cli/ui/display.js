@@ -111,10 +111,31 @@ function showCompletionMessage(projectName, skipInstall) {
   }
 }
 
+function showPackageUpdate(update, isNew, logger) {
+  for (const warning of update.warnings) logger.warning(warning);
+  if (update.unsupported) {
+    console.warn(
+      "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
+    );
+  }
+  if (!update.changed) return;
+  const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
+  if (update.dryRun) logger.info(`[DRY RUN] package.jsonに${changes}を追加します`);
+  else logger.success(`package.jsonに${changes}を追加しました`);
+}
+
+/** @param {import('../config-files').ConfigFileStatus} [status] */
+function configLabel(file, status) {
+  const verbs = { keep: "保持", create: "追加", overwrite: "更新", append: "追記" };
+  const action = status ? `を${verbs[status.action]}` : "";
+  const destination = status?.destination ?? file.destination;
+  return `${file.name}設定${action}${file.name === destination ? "" : ` (${destination})`}`;
+}
+
 function showConfigList() {
   console.log(`\n${theme.title("利用可能な設定ファイル")}\n`);
   for (const file of CONFIG_FILES) {
-    console.log(`${theme.highlight(file.id).padEnd(14)} ${file.label}`);
+    console.log(`${theme.highlight(file.id).padEnd(14)} ${configLabel(file)}`);
     console.log(`              ${theme.muted(`-> ${file.destination}`)}`);
     if (file.dependencies?.length > 0) {
       console.log(`              ${theme.warning(`依存関係: ${file.dependencies.join(", ")}`)}`);
@@ -124,10 +145,12 @@ function showConfigList() {
 }
 
 module.exports = {
+  configLabel,
   showIntro,
   showConfigFileStatus,
   showResults,
   showProjectResults,
+  showPackageUpdate,
   showAvailableCommands,
   showCompletionMessage,
   showConfigList,

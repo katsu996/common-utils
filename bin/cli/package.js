@@ -1,27 +1,32 @@
-#!/usr/bin/env node
-
 const fs = require("node:fs");
 const path = require("node:path");
-const { log } = require("@clack/prompts");
-
+const { applyEdits, format, parseTree } = require("jsonc-parser");
 const { getConfig } = require("./config-files-data");
 const { supportsBuildMode } = require("./dependencies");
+const { insertProperties, setJsonValue } = require("./json");
 
-function readPackageJson(projectDir) {
+const dependencyKeys = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
+
+function readManifest(projectDir) {
   const file = path.join(projectDir, "package.json");
   try {
     if (!fs.lstatSync(file).isFile()) throw new Error("通常ファイルではありません");
-    const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+    const text = fs.readFileSync(file, "utf8");
+    const pkg = JSON.parse(text);
     const isObject = (value) =>
       value !== null && typeof value === "object" && !Array.isArray(value);
     if (!isObject(pkg)) throw new Error("オブジェクトが必要です");
-    for (const key of [
-      "scripts",
-      "dependencies",
-      "devDependencies",
-      "optionalDependencies",
-      "peerDependencies",
-    ]) {
+    // JSON.parse は重複キーの最後、jsonc-parser のパス検索は先頭を採用する。
+    const keys = parseTree(text)?.children?.map((entry) => entry.children?.[0]?.value) ?? [];
+    for (const key of ["scripts", "type"]) {
+      if (keys.indexOf(key) !== keys.lastIndexOf(key)) throw new Error(`${key} が重複しています`);
+    }
+    for (const key of ["scripts", ...dependencyKeys]) {
       if (
         key in pkg &&
         (!isObject(pkg[key]) || Object.values(pkg[key]).some((value) => typeof value !== "string"))
@@ -29,32 +34,17 @@ function readPackageJson(projectDir) {
         throw new Error(`不正な形式です (${key})`);
       }
     }
-    return pkg;
+    return { text, pkg };
   } catch (error) {
     throw new Error(`${file}: ${error.message}`, { cause: error });
   }
 }
 
-function mergeScripts(packageJson, selectedScripts) {
-  const scripts = {};
-
-  for (const [name, command] of Object.entries(selectedScripts)) {
-    packageJson.scripts ??= {};
-    const existing = packageJson.scripts[name];
-    if (existing !== undefined && existing !== command) {
-      log.warning(
-        `スクリプト "${name}" は既に存在するため上書きしませんでした (既存: ${existing})`,
-      );
-      continue;
-    }
-    packageJson.scripts[name] = command;
-    scripts[name] = command;
-  }
-
-  return scripts;
+function readPackageJson(projectDir) {
+  return readManifest(projectDir).pkg;
 }
 
-/** @param {Pick<import('./config-files').ConfigPlan, 'selected' | 'hasReferences'>} plan */
+/** @param {Pick<import('./config-plan').ConfigPlan, 'selected' | 'hasReferences'>} plan */
 function collectScripts({ selected, hasReferences }, projectDir, pkg) {
   /** @type {Record<string, string>} */
   const scripts = {};
@@ -69,45 +59,71 @@ function collectScripts({ selected, hasReferences }, projectDir, pkg) {
   return scripts;
 }
 
-/** @param {import('./config-files').ConfigPlan} plan @param {Record<string, string>} [plannedScripts] */
-function updatePackageJson(dir, plan, isNew = false, plannedScripts) {
-  try {
-    const packageJsonPath = path.join(dir, "package.json");
-    const packageJson = isNew && plan.dryRun ? {} : readPackageJson(dir);
-    const before = JSON.stringify(packageJson);
+function planPackageJson(dir, plan, pkg, isNew = false) {
+  const scripts = collectScripts(plan, dir, pkg);
+  const additions = {};
+  const warnings = [];
+  for (const [name, command] of Object.entries(scripts)) {
+    const existing = pkg.scripts?.[name];
+    if (existing === undefined) additions[name] = command;
+    else if (existing !== command) {
+      warnings.push(
+        `スクリプト "${name}" は既に存在するため上書きしませんでした (既存: ${existing})`,
+      );
+      delete scripts[name];
+    }
+  }
+  const unsupported =
+    plan.hasReferences &&
+    plan.selected.includes("typescript") &&
+    !scripts["type-check"] &&
+    pkg.scripts?.["type-check"] === undefined;
+  const addType = isNew && pkg.type == null;
+  return {
+    scripts,
+    additions,
+    warnings,
+    unsupported,
+    addType,
+    changed: addType || Object.keys(additions).length > 0,
+  };
+}
 
-    const selectedScripts = plannedScripts ?? collectScripts(plan, dir, packageJson);
-    if (
-      plan.hasReferences &&
-      plan.selected.includes("typescript") &&
-      !selectedScripts["type-check"] &&
-      !packageJson.scripts?.["type-check"]
-    ) {
-      console.warn(
-        "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
+/** @param {import('./config-plan').ConfigPlan} plan */
+function updatePackageJson(dir, plan, isNew = false, installed = false) {
+  try {
+    // pnpm やユーザーが更新した宣言とスクリプトを保持する。
+    const { pkg, text } = isNew && plan.dryRun ? { pkg: {}, text: "{}" } : readManifest(dir);
+    const changes = planPackageJson(dir, plan, pkg, isNew);
+    const { scripts, warnings, unsupported, additions, addType, changed } = changes;
+    const result = { success: true, scripts, warnings, unsupported, changed };
+    if (!changed) return result;
+    if (plan.dryRun) return { ...result, dryRun: true };
+
+    let content = text;
+    // pnpm が一行で出力した場合だけ、数値を再シリアライズせずに空白を整える。
+    if (installed && !text.trim().includes("\n")) {
+      content = applyEdits(
+        text,
+        format(text, undefined, { insertSpaces: true, tabSize: 2, insertFinalNewline: true }),
       );
     }
-    const scripts = mergeScripts(packageJson, selectedScripts);
-    if (isNew) packageJson.type ??= "module";
-    if (JSON.stringify(packageJson) === before) return { success: true, scripts };
-    const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";
-
-    if (plan.dryRun) {
-      log.info(`[DRY RUN] package.jsonに${changes}を追加します`);
-      return { success: true, scripts, dryRun: true };
+    if (addType) {
+      content =
+        pkg.type === null
+          ? setJsonValue(content, ["type"], "module")
+          : insertProperties(content, [], { type: "module" }, ["scripts", ...dependencyKeys]);
     }
-
-    fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
-    log.success(`package.jsonに${changes}を追加しました`);
-
-    return { success: true, scripts };
+    if (Object.keys(additions).length) {
+      content = pkg.scripts
+        ? insertProperties(content, ["scripts"], additions)
+        : insertProperties(content, [], { scripts: additions }, dependencyKeys);
+    }
+    fs.writeFileSync(path.join(dir, "package.json"), content);
+    return result;
   } catch (error) {
     return { success: false, error: error.message };
   }
 }
 
-module.exports = {
-  readPackageJson,
-  collectScripts,
-  updatePackageJson,
-};
+module.exports = { readPackageJson, collectScripts, planPackageJson, updatePackageJson };

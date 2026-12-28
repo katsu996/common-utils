@@ -1,15 +1,8 @@
 const { text, select, multiselect, isCancel, cancel } = require("@clack/prompts");
 const { theme } = require("./theme");
+const { configLabel } = require("./display");
 const { CONFIG_FILES } = require("../config-files-data");
 const { validateProjectName } = require("../services/project");
-
-function selectionLabel(file, status) {
-  if (!status) return file.label;
-  const verbs = { keep: "保持", create: "追加", overwrite: "更新", append: "追記" };
-  return file.label
-    .replace(file.destination, status.destination)
-    .replace("設定", `設定を${verbs[status.action]}`);
-}
 
 function createPrompts({
   textFn = text,
@@ -39,7 +32,7 @@ function createPrompts({
   async function getConfigFileSelection(fileStatus) {
     const status = new Map(fileStatus?.map((file) => [file.id, file]));
     const exists = ({ id }) => status.get(id)?.exists;
-    const option = (file) => ({ value: file.id, label: selectionLabel(file, status.get(file.id)) });
+    const option = (file) => ({ value: file.id, label: configLabel(file, status.get(file.id)) });
     const linters = CONFIG_FILES.filter((file) => file.category === "linter");
     const linter = await selectFn({
       message: "使用するLinter, Formatterを選択してください",

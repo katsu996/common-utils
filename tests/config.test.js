@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createTempDirectory } from "./temp-directory";
+import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
 
 const cli = path.resolve(import.meta.dirname, "../bin/config.js");
 
@@ -87,6 +87,16 @@ describe("katsu-config CLI", () => {
     },
   );
 
+  it("scripts が重複するマニフェストでは変更前に停止する", () => {
+    const source = '{"scripts":{},"scripts":{"build":"vite"}}';
+    fs.writeFileSync(file("package.json"), source);
+    const result = run("update", "-c", "typescript", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("scripts が重複");
+    expect(read("package.json")).toBe(source);
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
+
   it("バージョンが不明な Vitest にカバレッジを追加しない", () => {
     fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies: { vitest: "^3" } }));
     const result = run("update", "-c", "vitest,gitignore");
@@ -97,8 +107,7 @@ describe("katsu-config CLI", () => {
 
   it("古い node_modules に合わせたカバレッジを導入せず、書き込み前に止める", () => {
     fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^4.0.0"}}');
-    fs.mkdirSync(file("node_modules/vitest"), { recursive: true });
-    fs.writeFileSync(file("node_modules/vitest/package.json"), '{"version":"3.2.6"}');
+    installMockDependency(dir, "vitest", "3.2.6");
     const result = run("update", "-c", "vitest,gitignore");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("pnpm install");
@@ -127,13 +136,8 @@ describe("katsu-config CLI", () => {
         file("package.json"),
         JSON.stringify({ devDependencies: { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" } }),
       );
-      for (const [name, version] of [
-        ["vitest", "4.1.12"],
-        ["@vitest/coverage-v8", "3.2.6"],
-      ]) {
-        fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
-        fs.writeFileSync(file(`node_modules/${name}/package.json`), JSON.stringify({ version }));
-      }
+      installMockDependency(dir, "vitest", "4.1.12");
+      installMockDependency(dir, "@vitest/coverage-v8", "3.2.6");
       const result = run("update", "-c", "vitest,gitignore", ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("揃えて");
@@ -146,11 +150,8 @@ describe("katsu-config CLI", () => {
     (...args) => {
       const names = ["vitest", "@vitest/coverage-v8"];
       const devDependencies = Object.fromEntries(names.map((name) => [name, "4.1.12"]));
-      fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies }));
-      for (const name of names) {
-        fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
-        fs.writeFileSync(file(`node_modules/${name}/package.json`), '{"version":"3.2.6"}');
-      }
+      writePackageJson(dir, { devDependencies });
+      for (const name of names) installMockDependency(dir, name, "3.2.6");
       const result = run("update", "-c", "vitest,gitignore", ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("pnpm install");
@@ -371,7 +372,9 @@ describe("katsu-config CLI", () => {
 
   it("先に導入した Vitest も新規 tsconfig のグローバル型に反映する", () => {
     expect(run("-c", "vitest", "--skip-install").status).toBe(0);
-    expect(run("-c", "typescript", "--skip-install").status).toBe(0);
+    const result = run("-c", "typescript", "--skip-install");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("katsu-config update -c vitest");
     expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
   });
 

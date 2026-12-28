@@ -5,11 +5,8 @@ import { createRequire } from "node:module";
 import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
-const {
-  checkConfigFileStatus,
-  planConfigFiles,
-  applyConfigFile,
-} = require("../bin/cli/config-files");
+const { planConfigFiles } = require("../bin/cli/config-plan");
+const { checkConfigFileStatus, applyConfigFile } = require("../bin/cli/config-files");
 
 function updateGitignore(dir, { dryRun = false } = {}) {
   const plan = planConfigFiles(dir, ["gitignore"], undefined, dryRun);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const path = require("node:path");
+const { setJsonValue, insertProperties } = require("./json");
 
 const packageRoot = path.resolve(__dirname, "../..");
 
@@ -10,16 +11,17 @@ const vitestExtensions = ["ts", "mts", "cts", "js", "mjs", "cjs"];
 const CONFIG_FILES = [
   {
     id: "typescript",
-    label: "TypeScript設定 (tsconfig.json)",
+    name: "TypeScript",
     source: path.resolve(packageRoot, "tsconfig.base.json"),
     destination: "tsconfig.json",
     contentModifier(content, { vitestGlobals }) {
-      const config = JSON.parse(content);
+      const { compilerOptions } = JSON.parse(content);
       // 独立したコピーでは TypeScript 5.5 未満でも解決できる相対パスを使う。
-      config.compilerOptions.paths["@/*"] = ["./src/*"];
-      config.compilerOptions.types = ["node"];
-      if (vitestGlobals) config.compilerOptions.types.push("vitest/globals");
-      return `${JSON.stringify(config, null, 2)}\n`;
+      const config = setJsonValue(content, ["compilerOptions", "paths", "@/*"], ["./src/*"]);
+      const types = vitestGlobals ? ["node", "vitest/globals"] : ["node"];
+      return Object.hasOwn(compilerOptions, "types")
+        ? setJsonValue(config, ["compilerOptions", "types"], types)
+        : insertProperties(config, ["compilerOptions"], { types });
     },
     dependencies: ["typescript", "@types/node"],
     referenceScript: "tsc -b --noEmit",
@@ -30,14 +32,12 @@ const CONFIG_FILES = [
   {
     id: "biome",
     category: "linter",
-    label: "Biome設定 (biome.jsonc)",
+    name: "Biome",
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
     candidates: ["biome.json", "biome.jsonc"],
     contentModifier(content, { useIgnoreFile }) {
-      return useIgnoreFile
-        ? content
-        : content.replace('"useIgnoreFile": true', '"useIgnoreFile": false');
+      return setJsonValue(content, ["vcs", "useIgnoreFile"], useIgnoreFile);
     },
     dependencies: ["@biomejs/biome"],
     scripts: {
@@ -52,7 +52,7 @@ const CONFIG_FILES = [
   {
     id: "oxc",
     category: "linter",
-    label: "OXC設定 (.oxlintrc.json)",
+    name: "OXC",
     source: path.resolve(packageRoot, "oxlint.base.json"),
     destination: ".oxlintrc.json",
     candidates: [".oxlintrc.json", "oxlint.config.ts"],
@@ -66,7 +66,7 @@ const CONFIG_FILES = [
   },
   {
     id: "mise",
-    label: "Mise設定 (mise.toml)",
+    name: "Mise",
     source: path.resolve(packageRoot, "mise.toml"),
     destination: "mise.toml",
     dependencies: [],
@@ -74,7 +74,7 @@ const CONFIG_FILES = [
   },
   {
     id: "vite",
-    label: "Vite設定 (vite.config.ts)",
+    name: "Vite",
     source: path.resolve(packageRoot, "vite.config.base.mts"),
     destination: "vite.config.ts",
     candidates: ["js", "mjs", "ts", "cjs", "mts", "cts"].map((ext) => `vite.config.${ext}`),
@@ -83,7 +83,7 @@ const CONFIG_FILES = [
   },
   {
     id: "vitest",
-    label: "Vitest設定 (vitest.config.ts)",
+    name: "Vitest",
     source: path.resolve(packageRoot, "vitest.config.base.mts"),
     destination: "vitest.config.ts",
     candidates: vitestExtensions.map((ext) => `vitest.config.${ext}`),
@@ -97,7 +97,7 @@ const CONFIG_FILES = [
   },
   {
     id: "gitignore",
-    label: ".gitignore設定",
+    name: ".gitignore",
     source: path.resolve(packageRoot, ".gitignore.template"),
     destination: ".gitignore",
     dependencies: [],

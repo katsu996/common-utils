@@ -40,6 +40,23 @@ describe("config file definitions", () => {
     }
   });
 
+  it("TypeScript は不正なテンプレートを拒否し、型指定を重複させない", () => {
+    const ts = CONFIG_FILES.find((file) => file.id === "typescript");
+    expect(() => ts.contentModifier("{", {})).toThrow(SyntaxError);
+    const source = '{"compilerOptions":{"paths":{},"types":["old"]}}';
+    const result = ts.contentModifier(source, { vitestGlobals: true });
+    expect(result.match(/"types":/g)).toHaveLength(1);
+    expect(JSON.parse(result).compilerOptions.types).toEqual(["node", "vitest/globals"]);
+  });
+
+  it("Biome は JSONC の空白やコメントに依存せず vcs だけを変更する", () => {
+    const biome = CONFIG_FILES.find((file) => file.id === "biome");
+    const source = '{ // "useIgnoreFile": true\n"vcs":{"useIgnoreFile":true}}';
+    expect(biome.contentModifier(source, { useIgnoreFile: false })).toBe(
+      '{ // "useIgnoreFile": true\n"vcs":{"useIgnoreFile":false}}',
+    );
+  });
+
   it("設定別の依存関係とスクリプトを正しく定義する", () => {
     const byId = Object.fromEntries(CONFIG_FILES.map((file) => [file.id, file]));
 

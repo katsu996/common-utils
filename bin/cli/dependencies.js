@@ -37,7 +37,9 @@ function dependencyVersion(pkg, projectDir, name, checkUndeclared = false) {
       `${name} の宣言 (${spec}) と実体 (${installed}) のバージョンを揃えてください。pnpm install 後に再実行してください`,
     );
   }
-  const version = semver.valid(spec) ?? (range ? installed : undefined);
+  // catalog: と catalog:名前 は宣言自体にバージョンを含まない。
+  const version =
+    semver.valid(spec) ?? (range || spec?.startsWith("catalog:") ? installed : undefined);
   return { spec, installed, version };
 }
 
@@ -72,38 +74,42 @@ function matchesMajor(spec, major) {
   return spec && semver.validRange(spec) && semver.subset(spec, major);
 }
 
-function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
-  if (!selected.includes("typescript") && !selected.includes("vitest")) return versions;
-  const pinned = { ...versions };
-  let vitest;
-  if (selected.includes("vitest")) {
-    const { runner, provider } = verifyInstalledVitest(projectDir, pkg, { required: false });
-    if (
-      !skipInstall &&
-      [runner, provider].some(({ spec, version }) => spec !== undefined && !version)
-    ) {
-      throw new Error(
-        `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
-      );
-    }
-    vitest = runner.version ?? runner.spec ?? provider.version ?? provider.spec ?? versions.vitest;
-    if (!skipInstall) pinned.vitest = pinned[coverage] = vitest;
-  } else {
+function resolveVitestVersion(pkg, projectDir, includeCoverage, skipInstall) {
+  if (!includeCoverage) {
     const runner = dependencyVersion(pkg, projectDir, "vitest");
-    vitest = runner.version ?? runner.spec;
+    if (!skipInstall && runner.spec?.startsWith("catalog:") && !runner.version) {
+      throw new Error("vitest のカタログ指定を解決できません。pnpm install 後に再実行してください");
+    }
+    return runner.version ?? runner.spec;
   }
+  const { runner, provider } = verifyInstalledVitest(projectDir, pkg, { required: false });
+  if (
+    !skipInstall &&
+    [runner, provider].some(({ spec, version }) => spec !== undefined && !version)
+  ) {
+    throw new Error(
+      `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
+    );
+  }
+  return runner.version ?? runner.spec ?? provider.version ?? provider.spec ?? versions.vitest;
+}
+
+function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
+  const includeCoverage = selected.includes("vitest");
+  if (!selected.includes("typescript") && !includeCoverage) return versions;
+  const vitest = resolveVitestVersion(pkg, projectDir, includeCoverage, skipInstall);
+  const pinned = { ...versions };
+  if (includeCoverage && !skipInstall) pinned.vitest = pinned[coverage] = vitest;
+  if (!matchesMajor(vitest, "3")) return pinned;
 
   // Vitest 3 と @types/chai の containSubset 宣言は TypeScript 7 で衝突する。
-  if (matchesMajor(vitest, "3")) {
-    const { spec, version: ts } = dependencyVersion(pkg, projectDir, "typescript");
-    pinned.typescript = "6.0.3";
-    if (matchesMajor(ts ?? spec, "7")) {
-      warn(
-        "Vitest 3 と TypeScript 7 では containSubset の型定義が衝突します。Vitest 4 または TypeScript 6.0.3 を検討してください",
-      );
-    }
+  const { spec, version } = dependencyVersion(pkg, projectDir, "typescript");
+  pinned.typescript = "6.0.3";
+  if (matchesMajor(version ?? spec, "7")) {
+    warn(
+      "Vitest 3 と TypeScript 7 では containSubset の型定義が衝突します。Vitest 4 または TypeScript 6.0.3 を検討してください",
+    );
   }
-
   return pinned;
 }
 
@@ -124,4 +130,4 @@ function collectDependencies(selected, pkg = {}, projectDir = process.cwd(), opt
   return [...missing];
 }
 
-module.exports = { collectDependencies, supportsBuildMode, verifyInstalledVitest };
+module.exports = { collectDependencies, dependencySpec, supportsBuildMode, verifyInstalledVitest };

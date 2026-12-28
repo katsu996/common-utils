@@ -5,9 +5,9 @@ import { createRequire } from "node:module";
 import { createTempDirectory } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
+const { planConfigFiles } = require("../bin/cli/config-plan");
 const {
   applyConfigFile,
-  planConfigFiles,
   checkConfigFileStatus,
   validateConfigIds,
 } = require("../bin/cli/config-files");
