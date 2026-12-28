@@ -91,6 +91,30 @@ describe("display", () => {
     expect(info).toHaveBeenCalledExactlyOnceWith(`[DRY RUN] package.jsonに${label}を追加します`);
   });
 
+  it("適用したスクリプトと保持したコマンドを区別して一度ずつ通知する", () => {
+    const success = vi.spyOn(log, "success").mockImplementation(() => {});
+    const warning = vi.spyOn(log, "warning").mockImplementation(() => {});
+    display.showProjectResults(
+      {
+        results: [],
+        packageUpdate: {
+          changed: true,
+          additions: { test: "vitest" },
+          warnings: ["既存の lint を保持"],
+        },
+      },
+      {},
+    );
+    expect(success).toHaveBeenCalledExactlyOnceWith("package.jsonにスクリプトを追加しました");
+    expect(warning).toHaveBeenCalledExactlyOnceWith("既存の lint を保持");
+  });
+
+  it("プロジェクト参照に未対応の場合は変更がなくても一度だけ警告する", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    display.showPackageUpdate({ changed: false, unsupported: true, warnings: [] });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TypeScript 5.6"));
+  });
+
   it("利用可能なコマンドと完了メッセージを表示する", () => {
     display.showAvailableCommands({ test: "vitest", custom: "node custom.js" });
     display.showAvailableCommands({});

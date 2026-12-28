@@ -192,7 +192,7 @@ describe("project service", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
-  it("プロジェクト参照に対応しない TypeScript では一度だけ警告しスクリプトを追加しない", async () => {
+  it("プロジェクト参照に対応しない TypeScript では未対応を返しスクリプトを追加しない", async () => {
     const pkg = { devDependencies: { typescript: "5.5.4" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
     fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
