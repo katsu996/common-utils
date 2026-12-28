@@ -109,12 +109,7 @@ function resolveVitestConfig(projectDir, plan, vitest) {
 /** @param {ConfigPlan} plan */
 function analyzeTsConfig(projectDir, plan, ts) {
   const selected = plan.selected.includes("typescript");
-  if (
-    (!selected && !plan.vitestGlobals) ||
-    !ts.stat?.isFile() ||
-    (selected && ts.action === "overwrite")
-  )
-    return;
+  if ((!selected && !plan.vitestGlobals) || !ts.stat?.isFile() || ts.action === "overwrite") return;
   const content = fs.readFileSync(path.join(projectDir, ts.destination), "utf8");
   const errors = [];
   const config = parse(content.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
@@ -144,20 +139,23 @@ function planConfigFiles(
   });
   /** @type {ConfigPlan} */
   const plan = { selected, files, dryRun };
+  // 選択外の参照先には、対話開始時ではなく計画時の状態を使う。
+  const reference = (id) =>
+    files.find((file) => file.id === id) ?? fileStatus(projectDir, getConfig(id), false);
   if (selected.includes("typescript") || selected.includes("vitest")) {
-    plan.vitestGlobals = resolveVitestConfig(projectDir, plan, byId.get("vitest"));
-    analyzeTsConfig(projectDir, plan, byId.get("typescript"));
+    plan.vitestGlobals = resolveVitestConfig(projectDir, plan, reference("vitest"));
+    analyzeTsConfig(projectDir, plan, reference("typescript"));
   }
 
-  prepareContents(projectDir, plan, byId.get("gitignore"));
+  prepareContents(projectDir, plan, reference("gitignore"));
   return plan;
 }
 
-/** @param {ConfigPlan} plan @param {ConfigFileStatus | undefined} ignore */
+/** @param {ConfigPlan} plan @param {ConfigFileStatus} ignore */
 function prepareContents(projectDir, plan, ignore) {
   // dry-run でも実行時と同じ .gitignore 適用後の状態から Biome 設定を生成する。
   const useIgnoreFile =
-    plan.selected.includes("gitignore") || !!(ignore?.stat?.isFile() && ignore.stat.size);
+    plan.selected.includes("gitignore") || !!(ignore.stat?.isFile() && ignore.stat.size);
   for (const file of plan.files) {
     if (file.action === "keep") continue;
     const target = path.join(projectDir, file.destination);
@@ -174,6 +172,12 @@ function prepareContents(projectDir, plan, ignore) {
     if (file.action === "overwrite" || file.action === "append")
       fs.accessSync(target, fs.constants.W_OK);
   }
+  // init --dry-run では作成先ディレクトリ自体がまだ存在しない。
+  if (
+    plan.files.some((file) => file.action === "create") &&
+    (!plan.dryRun || fs.existsSync(projectDir))
+  )
+    fs.accessSync(projectDir, fs.constants.W_OK);
 }
 
 /** @param {PlannedFile} file @param {ConfigPlan} plan @returns {ConfigFileResult} */

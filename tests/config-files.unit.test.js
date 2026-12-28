@@ -179,6 +179,13 @@ describe("config files", () => {
     expect(() => apply("typescript")).toThrow("通常ファイルではありません");
   });
 
+  it("対話中に追加された選択外の Vitest 設定を型の判定に使う", () => {
+    const status = checkConfigFileStatus(dir, { overwrite: true });
+    apply("vitest");
+    const plan = planConfigFiles(dir, ["typescript"], status);
+    expect(JSON.parse(plan.files[0].content).compilerOptions.types).toContain("vitest/globals");
+  });
+
   it("選択中と計画後のどちらで編集されても同名のファイルを上書きしない", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");
     const status = checkConfigFileStatus(dir, { overwrite: true });

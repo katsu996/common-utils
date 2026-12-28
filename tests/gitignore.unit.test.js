@@ -58,7 +58,9 @@ describe("gitignore", () => {
     expect(fs.existsSync(file)).toBe(false);
     expect(updateGitignore(dir)).toMatchObject({ success: true, action: "create" });
     expect(fs.readFileSync(file, "utf8")).toContain("node_modules");
-    expect(updateGitignore(path.join(dir, "missing"))).toMatchObject({ success: false });
+    const missing = path.join(dir, "missing");
+    expect(updateGitignore(missing, { dryRun: true })).toMatchObject({ dryRun: true });
+    expect(() => updateGitignore(missing)).toThrow("ENOENT");
   });
 
   it.each([".gitignore", ".gitignore.template"])(

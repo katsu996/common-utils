@@ -143,6 +143,16 @@ describe("project service", () => {
     expect(logRef.warning).toHaveBeenCalledWith("適用済みの設定ファイル: tsconfig.json");
   });
 
+  it("pnpm が正常終了してもカバレッジが未導入ならスクリプトを追加しない", async () => {
+    fs.writeFileSync(file("package.json"), "{}");
+    const applying = service.applyProject(dir, ["vitest"], {});
+    fs.mkdirSync(file("node_modules/vitest"), { recursive: true });
+    fs.writeFileSync(file("node_modules/vitest/package.json"), '{"version":"4.1.12"}');
+    child.emit("close", 0);
+    await expect(applying).rejects.toThrow("導入を確認できません");
+    expect(read("package.json")).toBe("{}");
+  });
+
   it("導入後に Vitest とカバレッジのバージョンがずれたら完了と扱わない", async () => {
     fs.writeFileSync(file("package.json"), "{}");
     const applying = service.applyProject(dir, ["vitest"], {});
@@ -156,6 +166,17 @@ describe("project service", () => {
     child.emit("close", 0);
     await expect(applying).rejects.toThrow("揃えて");
     expect(read("package.json")).toBe("{}");
+  });
+
+  it("導入後に package.json が読めない場合は適用済みファイルとエラーを返す", async () => {
+    fs.writeFileSync(file("package.json"), "{}");
+    const applying = service.applyProject(dir, ["typescript"], {});
+    fs.writeFileSync(file("package.json"), "{");
+    child.emit("close", 0);
+    const result = await applying;
+    expect(result.error).toMatch(/^package\.json:/);
+    expect(result.results).toMatchObject([{ file: "tsconfig.json", success: true }]);
+    expect(read("package.json")).toBe("{");
   });
 
   it("gitignore 単独の更新では依存の導入や package.json の書き換えをしない", async () => {
@@ -178,6 +199,25 @@ describe("project service", () => {
         service.applyProject(dir, ["gitignore", "typescript", "mise"], {}),
       ).rejects.toThrow("missing template");
       expect(fs.readdirSync(dir)).toEqual([]);
+      expect(spawnFn).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("新規作成先の権限不足を既存設定の上書き前に検出する", async () => {
+    fs.writeFileSync(file("tsconfig.json"), "{}");
+    const status = checkConfigFileStatus(dir, { overwrite: true });
+    const access = fs.accessSync;
+    const spy = vi.spyOn(fs, "accessSync").mockImplementation((name, mode) => {
+      if (name === dir && mode === fs.constants.W_OK) throw new Error("permission denied");
+      access(name, mode);
+    });
+    try {
+      await expect(
+        service.applyProject(dir, ["typescript", "mise"], {}, { status }),
+      ).rejects.toThrow("permission denied");
+      expect(read("tsconfig.json")).toBe("{}");
       expect(spawnFn).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
