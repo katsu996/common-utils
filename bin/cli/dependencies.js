@@ -27,15 +27,18 @@ function installedVersion(projectDir, name) {
   }
 }
 
-function dependencyVersion(pkg, projectDir, name, checkInstalled = false) {
+function dependencyVersion(pkg, projectDir, name, checkUndeclared = false) {
   const spec = dependencySpec(pkg, name);
-  const exact = semver.valid(spec);
   const installed =
-    checkInstalled || (spec !== undefined && !exact)
-      ? installedVersion(projectDir, name)
-      : undefined;
-  const version = exact ?? (installed && semver.satisfies(installed, spec) ? installed : undefined);
-  return { name, spec, installed, version };
+    spec !== undefined || checkUndeclared ? installedVersion(projectDir, name) : undefined;
+  const range = semver.validRange(spec);
+  if (installed && range && !semver.satisfies(installed, range)) {
+    throw new Error(
+      `${name} の宣言 (${spec}) と実体 (${installed}) のバージョンを揃えてください。pnpm install 後に再実行してください`,
+    );
+  }
+  const version = semver.valid(spec) ?? (range ? installed : undefined);
+  return { spec, installed, version };
 }
 
 function supportsBuildMode(pkg, projectDir) {
@@ -61,13 +64,6 @@ function verifyInstalledVitest(projectDir, pkg, { required = true } = {}) {
   if (required && (!runner.installed || !provider.installed))
     throw new Error(`vitest と ${coverage} の導入を確認できません`);
   checkPair(runner.installed, provider.installed);
-  for (const { name, spec, installed } of [runner, provider]) {
-    if (installed && semver.validRange(spec) && !semver.satisfies(installed, spec)) {
-      throw new Error(
-        `${name} の宣言 (${spec}) と実体 (${installed}) が一致しません。pnpm install 後に再実行してください`,
-      );
-    }
-  }
   checkPair(runner.version ?? runner.spec, provider.version ?? provider.spec);
   return { runner, provider };
 }

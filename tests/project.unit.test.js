@@ -184,6 +184,21 @@ describe("project service", () => {
     expect(JSON.parse(read("package.json"))).toEqual({ devDependencies });
   });
 
+  it("プロジェクト参照に対応しない TypeScript では一度だけ警告しスクリプトを追加しない", async () => {
+    const pkg = { devDependencies: { typescript: "5.5.4" } };
+    fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await service.applyProject(dir, ["typescript"], pkg, { skipInstall: true });
+      expect(result.error).toBeUndefined();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TypeScript 5.6"));
+      expect(JSON.parse(read("package.json"))).toEqual(pkg);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("導入後に解決された TypeScript でプロジェクト参照用スクリプトを再判定する", async () => {
     const pkg = { devDependencies: { typescript: "^5.5.0" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));

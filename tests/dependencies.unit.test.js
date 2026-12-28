@@ -50,6 +50,14 @@ describe("dependencies", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("containSubset"));
   });
 
+  it("TypeScript 単独でも Vitest の宣言と異なる実体から互換版を選ばない", () => {
+    const dir = createTempDirectory();
+    fs.mkdirSync(path.join(dir, "node_modules/vitest"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "node_modules/vitest/package.json"), '{"version":"3.2.6"}');
+    const pkg = { devDependencies: { vitest: "4.1.12" } };
+    expect(() => collectDependencies(["typescript"], pkg, dir)).toThrow(/vitest.*pnpm install/);
+  });
+
   it("Vitest の解決済みバージョンを使い、不一致や未解決の組合せを拒否する", () => {
     const projectDir = createTempDirectory();
     const collect = (devDependencies) =>
