@@ -18,20 +18,31 @@ function dependencySpec(pkg, name) {
 function installedVersion(projectDir, name) {
   const manifest = path.join(projectDir, "node_modules", name, "package.json");
   if (!fs.existsSync(manifest)) return;
-  return semver.valid(JSON.parse(fs.readFileSync(manifest, "utf8")).version);
+  try {
+    const version = semver.valid(JSON.parse(fs.readFileSync(manifest, "utf8")).version);
+    if (!version) throw new Error("バージョンが不正です。pnpm install 後に再実行してください");
+    return version;
+  } catch (error) {
+    throw new Error(`${manifest}: ${error.message}`, { cause: error });
+  }
 }
 
-function resolvedVersion(projectDir, name, spec) {
-  if (spec === undefined) return;
-  const exact = semver.valid(spec);
-  if (exact) return exact;
-  const installed = installedVersion(projectDir, name);
-  if (installed && semver.satisfies(installed, spec)) return installed;
+function dependencyVersion(pkg, projectDir, name, checkUndeclared = false) {
+  const spec = dependencySpec(pkg, name);
+  const installed =
+    spec !== undefined || checkUndeclared ? installedVersion(projectDir, name) : undefined;
+  const range = semver.validRange(spec);
+  if (installed && range && !semver.satisfies(installed, range)) {
+    throw new Error(
+      `${name} の宣言 (${spec}) と実体 (${installed}) のバージョンを揃えてください。pnpm install 後に再実行してください`,
+    );
+  }
+  const version = semver.valid(spec) ?? (range ? installed : undefined);
+  return { spec, installed, version };
 }
 
 function supportsBuildMode(pkg, projectDir) {
-  const spec = dependencySpec(pkg, "typescript");
-  const version = resolvedVersion(projectDir, "typescript", spec);
+  const { spec, version } = dependencyVersion(pkg, projectDir, "typescript");
   if (version) return semver.gte(version, "5.6.0");
   return spec === undefined || (semver.validRange(spec) && semver.subset(spec, ">=5.6.0"));
 }
@@ -47,12 +58,14 @@ function checkPair(runner, provider) {
   }
 }
 
-function verifyInstalledVitest(projectDir, { required = true } = {}) {
-  const runner = installedVersion(projectDir, "vitest");
-  const provider = installedVersion(projectDir, coverage);
-  if (required && (!runner || !provider))
+function verifyInstalledVitest(projectDir, pkg, { required = true } = {}) {
+  const runner = dependencyVersion(pkg, projectDir, "vitest", true);
+  const provider = dependencyVersion(pkg, projectDir, coverage, true);
+  if (required && (!runner.installed || !provider.installed))
     throw new Error(`vitest と ${coverage} の導入を確認できません`);
-  checkPair(runner, provider);
+  checkPair(runner.installed, provider.installed);
+  checkPair(runner.version ?? runner.spec, provider.version ?? provider.spec);
+  return { runner, provider };
 }
 
 function matchesMajor(spec, major) {
@@ -62,30 +75,27 @@ function matchesMajor(spec, major) {
 function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
   if (!selected.includes("typescript") && !selected.includes("vitest")) return versions;
   const pinned = { ...versions };
-  const runnerSpec = dependencySpec(pkg, "vitest");
-  let runner = resolvedVersion(projectDir, "vitest", runnerSpec);
+  let vitest;
   if (selected.includes("vitest")) {
-    const providerSpec = dependencySpec(pkg, coverage);
-    const provider = resolvedVersion(projectDir, coverage, providerSpec);
-    checkPair(runner ?? runnerSpec, provider ?? providerSpec);
-    // 固定バージョンの宣言が一致しても、古い node_modules が残っている場合がある。
-    verifyInstalledVitest(projectDir, { required: false });
+    const { runner, provider } = verifyInstalledVitest(projectDir, pkg, { required: false });
     if (
       !skipInstall &&
-      ((runnerSpec !== undefined && !runner) || (providerSpec !== undefined && !provider))
+      [runner, provider].some(({ spec, version }) => spec !== undefined && !version)
     ) {
       throw new Error(
         `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
       );
     }
-    if (runnerSpec === undefined) runner = provider ?? providerSpec ?? versions.vitest;
-    if (!skipInstall) pinned.vitest = pinned[coverage] = runner;
+    vitest = runner.version ?? runner.spec ?? provider.version ?? provider.spec ?? versions.vitest;
+    if (!skipInstall) pinned.vitest = pinned[coverage] = vitest;
+  } else {
+    const runner = dependencyVersion(pkg, projectDir, "vitest");
+    vitest = runner.version ?? runner.spec;
   }
 
   // Vitest 3 と @types/chai の containSubset 宣言は TypeScript 7 で衝突する。
-  if (matchesMajor(runner ?? runnerSpec, "3")) {
-    const spec = dependencySpec(pkg, "typescript");
-    const ts = resolvedVersion(projectDir, "typescript", spec);
+  if (matchesMajor(vitest, "3")) {
+    const { spec, version: ts } = dependencyVersion(pkg, projectDir, "typescript");
     pinned.typescript = "6.0.3";
     if (matchesMajor(ts ?? spec, "7")) {
       warn(
@@ -97,12 +107,9 @@ function compatibleVersions(selected, pkg, projectDir, skipInstall, warn) {
   return pinned;
 }
 
-function collectDependencies(
-  selected,
-  pkg = {},
-  projectDir = process.cwd(),
-  { skipInstall = false, warn = console.warn } = {},
-) {
+/** @param {string[]} selected @param {{skipInstall?: boolean, warn?: (message: string) => void}} options */
+function collectDependencies(selected, pkg = {}, projectDir = process.cwd(), options = {}) {
+  const { skipInstall = false, warn = console.warn } = options;
   const pinned = compatibleVersions(selected, pkg, projectDir, skipInstall, warn);
   if (skipInstall) return [];
   const missing = new Set();

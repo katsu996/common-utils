@@ -24,7 +24,7 @@ function showSuccessfulFiles(files, action) {
   }
 }
 
-function showResults(results) {
+function showResults(results, failed = false) {
   const successFiles = results.filter((r) => r.success && r.action !== "keep");
   for (const result of results.filter((r) => r.action === "keep")) {
     if (result.warning) log.warning(result.warning);
@@ -36,9 +36,14 @@ function showResults(results) {
   const createdFiles = successFiles.filter((r) => r.action === "create");
   const failedFiles = results.filter((r) => !r.success);
 
-  if (updatedFiles.length > 0) showSuccessfulFiles(updatedFiles, "更新");
-  if (updatedFiles.length > 0 && createdFiles.length > 0) console.log();
-  if (createdFiles.length > 0) showSuccessfulFiles(createdFiles, "作成");
+  if (failed) {
+    const applied = successFiles.filter((file) => !file.dryRun).map((file) => file.file);
+    if (applied.length) log.warning(`適用済みの設定ファイル: ${applied.join(", ")}`);
+  } else {
+    if (updatedFiles.length > 0) showSuccessfulFiles(updatedFiles, "更新");
+    if (updatedFiles.length > 0 && createdFiles.length > 0) console.log();
+    if (createdFiles.length > 0) showSuccessfulFiles(createdFiles, "作成");
+  }
 
   if (failedFiles.length > 0) {
     console.log();
@@ -60,7 +65,7 @@ function showProjectResults(result, options) {
     log.info(dryRun ? "設定ファイルの適用プレビュー [DRY RUN]" : "設定ファイルの適用結果");
     log.info(`Viteプロジェクト: ${theme.path(projectDir)}`);
   }
-  showResults(results);
+  showResults(results, !!error);
   if (error) return;
   showAvailableCommands(result.scripts);
   if (dryRun) log.success(theme.warning("[DRY RUN] 実際には変更は行われませんでした"));

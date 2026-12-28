@@ -10,12 +10,14 @@ function createUpdateCommand({
   return async function updateCommand(options = {}) {
     showIntro();
     const projectDir = processRef.cwd();
-    const pkg = readPackageJson(projectDir);
+    let pkg = readPackageJson(projectDir);
     const status = checkConfigFileStatus(projectDir, options);
     showConfigFileStatus(status);
     const selected = options.config ?? (await prompts.getConfigFileSelection(status));
     if (!selected) return;
 
+    // 対話中に別のプロセスが追加した依存も保持する。
+    if (!options.config) pkg = readPackageJson(projectDir);
     const result = await project.applyProject(projectDir, selected, pkg, { ...options, status });
     showProjectResults(result, options);
     if (result.error) throw new Error(result.error);

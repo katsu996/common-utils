@@ -135,12 +135,14 @@ describe("project service", () => {
     expect(spawnFn).not.toHaveBeenCalled();
   });
 
-  it("依存の導入失敗時は既存設定を除いた適用済みファイルを伝える", async () => {
+  it("依存の導入失敗時も既存設定と適用済みファイルの結果を返す", async () => {
     fs.writeFileSync(file("vite.config.ts"), "original");
     const applying = service.applyProject(dir, ["vite", "typescript"], {});
     child.emit("close", 1);
-    await expect(applying).rejects.toThrow("pnpm");
-    expect(logRef.warning).toHaveBeenCalledWith("適用済みの設定ファイル: tsconfig.json");
+    expect(await applying).toMatchObject({
+      results: [{ action: "keep" }, { action: "create", file: "tsconfig.json" }],
+      error: expect.stringContaining("pnpm"),
+    });
   });
 
   it("pnpm が正常終了してもカバレッジが未導入ならスクリプトを追加しない", async () => {
@@ -149,7 +151,7 @@ describe("project service", () => {
     fs.mkdirSync(file("node_modules/vitest"), { recursive: true });
     fs.writeFileSync(file("node_modules/vitest/package.json"), '{"version":"4.1.12"}');
     child.emit("close", 0);
-    await expect(applying).rejects.toThrow("導入を確認できません");
+    expect((await applying).error).toContain("導入を確認できません");
     expect(read("package.json")).toBe("{}");
   });
 
@@ -164,8 +166,48 @@ describe("project service", () => {
       fs.writeFileSync(file(`node_modules/${name}/package.json`), JSON.stringify({ version }));
     }
     child.emit("close", 0);
-    await expect(applying).rejects.toThrow("揃えて");
+    expect((await applying).error).toContain("揃えて");
     expect(read("package.json")).toBe("{}");
+  });
+
+  it("導入後は pnpm が追加した宣言と実体の不一致も検出する", async () => {
+    fs.writeFileSync(file("package.json"), "{}");
+    const applying = service.applyProject(dir, ["vitest"], {});
+    const devDependencies = { vitest: "4.1.12", "@vitest/coverage-v8": "4.1.12" };
+    fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies }));
+    for (const name of Object.keys(devDependencies)) {
+      fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
+      fs.writeFileSync(file(`node_modules/${name}/package.json`), '{"version":"3.2.6"}');
+    }
+    child.emit("close", 0);
+    expect((await applying).error).toContain("pnpm install");
+    expect(JSON.parse(read("package.json"))).toEqual({ devDependencies });
+  });
+
+  it("プロジェクト参照に対応しない TypeScript では一度だけ警告しスクリプトを追加しない", async () => {
+    const pkg = { devDependencies: { typescript: "5.5.4" } };
+    fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await service.applyProject(dir, ["typescript"], pkg, { skipInstall: true });
+      expect(result.error).toBeUndefined();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TypeScript 5.6"));
+      expect(JSON.parse(read("package.json"))).toEqual(pkg);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("導入後に解決された TypeScript でプロジェクト参照用スクリプトを再判定する", async () => {
+    const pkg = { devDependencies: { typescript: "^5.5.0" } };
+    fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    const applying = service.applyProject(dir, ["typescript"], pkg);
+    fs.mkdirSync(file("node_modules/typescript"), { recursive: true });
+    fs.writeFileSync(file("node_modules/typescript/package.json"), '{"version":"5.9.3"}');
+    child.emit("close", 0);
+    expect((await applying).scripts["type-check"]).toBe("tsc -b --noEmit");
   });
 
   it("導入後に package.json が読めない場合は適用済みファイルとエラーを返す", async () => {

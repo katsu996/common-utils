@@ -33,7 +33,7 @@ const CONFIG_FILES = [
     label: "Biome設定 (biome.jsonc)",
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
-    candidates: ["biome.jsonc", "biome.json"],
+    candidates: ["biome.json", "biome.jsonc"],
     contentModifier(content, { useIgnoreFile }) {
       return useIgnoreFile
         ? content

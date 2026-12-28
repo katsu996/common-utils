@@ -34,8 +34,7 @@ describe("config file definitions", () => {
   });
 
   it("すべての導入対象には固定バージョンがある", () => {
-    const { dependencies, devDependencies } = require("../package.json");
-    const versions = { ...dependencies, ...devDependencies };
+    const { devDependencies: versions } = require("../package.json");
     for (const dep of CONFIG_FILES.flatMap((file) => file.dependencies)) {
       expect(versions[dep]).toMatch(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
     }

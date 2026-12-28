@@ -37,6 +37,19 @@ describe("package utilities", () => {
     expect(scripts("^5.6.0")["type-check"]).toBe("tsc -b --noEmit");
   });
 
+  it("プロジェクト参照用の TypeScript の宣言と実体が異なる場合は中止する", () => {
+    const dir = path.join(temporaryDirectory, "node_modules/typescript");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), '{"version":"5.5.4"}');
+    expect(() =>
+      packageUtils.collectScripts(
+        { selected: ["typescript"], hasReferences: true },
+        temporaryDirectory,
+        { devDependencies: { typescript: "5.6.3" } },
+      ),
+    ).toThrow(/typescript.*pnpm install/);
+  });
+
   it("scripts のない package.json にスクリプトを追加する", () => {
     writePackageJson(temporaryDirectory, { name: "demo" });
     expect(update(["typescript"])).toMatchObject({

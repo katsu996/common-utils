@@ -69,7 +69,12 @@ function checkConfigFileStatus(projectDir, { overwrite = false } = {}) {
 
 /** @param {ConfigFileStatus} file */
 function validateDestination(projectDir, file) {
-  const { destination, stat } = fileStatus(projectDir, getConfig(file.id), false);
+  const config = getConfig(file.id);
+  const { destination, stat } = fileStatus(projectDir, config, false);
+  if (file.id === "oxc" && stat && destination === config.destination) {
+    const other = existingDestination(projectDir, config.candidates?.slice(1) ?? []);
+    if (other) throw new Error(`${destination} と ${other.destination} は併用できません`);
+  }
   if (stat && !stat.isFile()) throw new Error(`${destination} が通常ファイルではありません`);
   if (
     destination !== file.destination ||
