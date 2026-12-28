@@ -58,6 +58,17 @@ describe("updateCommand", () => {
     );
   });
 
+  it("選択中に追加された依存を最新の package.json から取得する", async () => {
+    const pkg = { devDependencies: { typescript: "5.5.4" } };
+    await update({
+      async getConfigFileSelection() {
+        fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(pkg));
+        return ["typescript"];
+      },
+    })();
+    expect(project.applyProject.mock.calls[0][2]).toEqual(pkg);
+  });
+
   it("dry-run では変更していないことを案内する", async () => {
     const info = vi.spyOn(log, "success").mockImplementation(() => {});
     await update()({ dryRun: true });

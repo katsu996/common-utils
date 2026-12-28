@@ -109,24 +109,4 @@ describe("config CLI", () => {
     );
     expect(processRef.exit).not.toHaveBeenCalled();
   });
-
-  it("必須値欠落エラーでは重複したエラー表示を行わず終了する", async () => {
-    const { programRef } = dependencies;
-    vi.spyOn(programRef, "parseAsync").mockRejectedValue({
-      code: "commander.missingMandatoryOptionValue",
-    });
-    const processRef = { cwd: () => "/workspace", exit: vi.fn() };
-    const handleErrorFn = vi.fn();
-
-    await runCli({
-      ...dependencies,
-      programRef,
-      processRef,
-      handleErrorFn,
-      argv: ["node", "katsu-config"],
-    });
-
-    expect(handleErrorFn).not.toHaveBeenCalled();
-    expect(processRef.exit).toHaveBeenCalledWith(1);
-  });
 });

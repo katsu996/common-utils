@@ -141,6 +141,34 @@ describe("katsu-config CLI", () => {
     },
   );
 
+  it.each([[], ["--skip-install"], ["--dry-run"]])(
+    "Vitest とカバレッジの実体が両方とも宣言より古ければ変更しない: %j",
+    (...args) => {
+      const names = ["vitest", "@vitest/coverage-v8"];
+      const devDependencies = Object.fromEntries(names.map((name) => [name, "4.1.12"]));
+      fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies }));
+      for (const name of names) {
+        fs.mkdirSync(file(`node_modules/${name}`), { recursive: true });
+        fs.writeFileSync(file(`node_modules/${name}/package.json`), '{"version":"3.2.6"}');
+      }
+      const result = run("update", "-c", "vitest,gitignore", ...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("pnpm install");
+      expect(fs.readdirSync(dir).sort()).toEqual(["node_modules", "package.json"]);
+    },
+  );
+
+  it("プロジェクト参照用のバージョン確認に失敗したら書き込み前に止める", () => {
+    fs.writeFileSync(file("package.json"), '{"devDependencies":{"typescript":"^5.5.0"}}');
+    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    fs.mkdirSync(file("node_modules/typescript"), { recursive: true });
+    fs.writeFileSync(file("node_modules/typescript/package.json"), "{");
+    const result = run("update", "-c", "typescript,gitignore", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(path.join("typescript", "package.json"));
+    expect(fs.existsSync(file(".gitignore"))).toBe(false);
+  });
+
   it("--skip-install でも未導入の Vitest 3 の範囲と TypeScript 7 の組み合わせを案内する", () => {
     fs.writeFileSync(file("package.json"), '{"devDependencies":{"vitest":"^3","typescript":"^7"}}');
     const result = run("-c", "vitest", "--skip-install");
@@ -200,6 +228,19 @@ describe("katsu-config CLI", () => {
     }
     expect(run("update", "-c", "typescript", "--skip-install").status).toBe(0);
     expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe("tsc --noEmit");
+  });
+
+  it("導入失敗時も設定を保留した理由と適用済みファイルを表示する", () => {
+    fs.writeFileSync(file("vite.config.ts"), "export default {plugins: []}");
+    const result = spawnSync(process.execPath, [cli, "update", "-c", "vitest,mise"], {
+      cwd: dir,
+      env: { ...process.env, PATH: "" },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("vitest.config.ts は生成しません");
+    expect(result.stdout).toContain("適用済みの設定ファイル: mise.toml");
+    expect(result.stdout).not.toContain("設定が完了しました");
   });
 
   it.each(["typescript,vitest,vite", "vite,vitest,typescript"])(
@@ -265,12 +306,13 @@ describe("katsu-config CLI", () => {
     [["-c", "invalid"], "無効な設定ファイルID: invalid"],
     [["-c", ""], "設定ファイルIDを指定してください"],
     [["-c", ",, "], "設定ファイルIDを指定してください"],
-    [["-c"], "error"],
+    [["-c"], "argument missing"],
     [["-c", "oxc,biome"], "OXCとBiomeは同時に選択できません"],
   ])("不正な指定を拒否する: %j", (args, message) => {
     const { status, stderr } = run(...args);
     expect(status).toBe(1);
     expect(stderr).toContain(message);
+    if (args.length === 1) expect(stderr).not.toContain("予期しないエラー");
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 

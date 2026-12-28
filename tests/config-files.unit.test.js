@@ -173,6 +173,27 @@ describe("config files", () => {
     expect(fs.readdirSync(dir)).toEqual([name]);
   });
 
+  it("Biome は両方あれば biome.json を優先し、どちらも上書きしない", () => {
+    fs.writeFileSync(file("biome.json"), "{}");
+    fs.writeFileSync(file("biome.jsonc"), "// original");
+    options = { overwrite: true };
+    expect(apply("biome")).toMatchObject({ action: "keep", file: "biome.json" });
+    expect(read("biome.jsonc")).toBe("// original");
+  });
+
+  it("Oxlint の競合は選択時だけ拒否し、計画後も再確認する", () => {
+    fs.writeFileSync(file(".oxlintrc.json"), "{}");
+    const status = checkConfigFileStatus(dir, { overwrite: true });
+    const plan = planConfigFiles(dir, ["oxc"], status);
+    fs.writeFileSync(file("oxlint.config.ts"), "export default {}");
+    expect(applyConfigFile(plan.files[0], dir, plan)).toMatchObject({ success: false });
+    expect(() => planConfigFiles(dir, ["mise", "oxc"])).toThrow(
+      /\.oxlintrc.json.*oxlint.config.ts/,
+    );
+    expect(read(".oxlintrc.json")).toBe("{}");
+    expect(apply("mise").success).toBe(true);
+  });
+
   it("上書き指定でも設定ファイルと同名のディレクトリは拒否する", () => {
     fs.mkdirSync(file("tsconfig.json"));
     options = { overwrite: true };

@@ -54,30 +54,40 @@ function mergeScripts(packageJson, selectedScripts) {
   return scripts;
 }
 
+/** @param {Pick<import('./config-files').ConfigPlan, 'selected' | 'hasReferences'>} plan */
 function collectScripts({ selected, hasReferences }, projectDir, pkg) {
+  /** @type {Record<string, string>} */
   const scripts = {};
-  for (const id of selected) Object.assign(scripts, getConfig(id).scripts);
-  if (scripts["type-check"] && hasReferences) {
-    if (!supportsBuildMode(pkg, projectDir)) {
-      if (!pkg.scripts?.["type-check"])
-        console.warn(
-          "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
-        );
-      delete scripts["type-check"];
-    } else {
-      scripts["type-check"] = getConfig("typescript").referenceScript;
+  for (const id of selected) {
+    const config = getConfig(id);
+    Object.assign(scripts, config.scripts);
+    if (hasReferences && config.referenceScript) {
+      if (supportsBuildMode(pkg, projectDir)) scripts["type-check"] = config.referenceScript;
+      else delete scripts["type-check"];
     }
   }
   return scripts;
 }
 
-function updatePackageJson(dir, plan, isNew = false) {
+/** @param {import('./config-files').ConfigPlan} plan @param {Record<string, string>} [plannedScripts] */
+function updatePackageJson(dir, plan, isNew = false, plannedScripts) {
   try {
     const packageJsonPath = path.join(dir, "package.json");
     const packageJson = isNew && plan.dryRun ? {} : readPackageJson(dir);
     const before = JSON.stringify(packageJson);
 
-    const scripts = mergeScripts(packageJson, collectScripts(plan, dir, packageJson));
+    const selectedScripts = plannedScripts ?? collectScripts(plan, dir, packageJson);
+    if (
+      plan.hasReferences &&
+      plan.selected.includes("typescript") &&
+      !selectedScripts["type-check"] &&
+      !packageJson.scripts?.["type-check"]
+    ) {
+      console.warn(
+        "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
+      );
+    }
+    const scripts = mergeScripts(packageJson, selectedScripts);
     if (isNew) packageJson.type ??= "module";
     if (JSON.stringify(packageJson) === before) return { success: true, scripts };
     const changes = isNew ? "スクリプトとESモジュール設定" : "スクリプト";

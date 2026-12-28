@@ -27,9 +27,9 @@ describe("dependencies", () => {
       optionalDependencies: { vite: "8" },
       peerDependencies: { vitest: "3.2.6" },
     };
-    expect(collectDependencies(["typescript", "vite", "vitest"], pkg)).toEqual([
-      "@vitest/coverage-v8@3.2.6",
-    ]);
+    expect(
+      collectDependencies(["typescript", "vite", "vitest"], pkg, createTempDirectory()),
+    ).toEqual(["@vitest/coverage-v8@3.2.6"]);
   });
 
   it("Vitest 3 で新規の TypeScript のみ互換版を選び、既存の 7 は維持して警告する", () => {

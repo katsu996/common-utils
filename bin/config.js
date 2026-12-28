@@ -72,13 +72,12 @@ function createProgram(dependencies = {}) {
 }
 
 async function runCli(dependencies = {}) {
-  const { processRef = process, handleErrorFn = handleError, argv = process.argv } = dependencies;
+  const { handleErrorFn = handleError, argv = process.argv } = dependencies;
   const cli = createProgram(dependencies);
   try {
     await cli.parseAsync(argv);
   } catch (error) {
-    if (error?.code === "commander.missingMandatoryOptionValue") processRef.exit(1);
-    else handleErrorFn(error);
+    handleErrorFn(error);
   }
 }
 
