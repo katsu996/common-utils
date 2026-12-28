@@ -56,7 +56,7 @@ common-utils/
 │       ├── commands/     # コマンドハンドラ (init / update)
 │       ├── services/     # ビジネスロジック (project.js)
 │       ├── ui/           # UI 表示 (theme / prompts / display)
-│       ├── utils/        # エラー・プロセス終了処理 (errors)
+│       ├── utils/        # エラー・プロセス終了処理、ファイルの安全な置換
 │       ├── config-files-data.js  # 設定ファイル定義
 │       ├── config-files.js       # ファイル状態の取得・検証・書き込み
 │       ├── config-plan.js        # 設定の組み合わせ判定と適用計画

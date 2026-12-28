@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -86,6 +86,17 @@ describe("config files", () => {
   ])("生成する型定義は選択した設定に合わせる: %j", (selected, types) => {
     expect(apply("typescript", selected).success).toBe(true);
     expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toEqual(types);
+  });
+
+  it("Vitest の生成済み設定を検出したときだけ Biome にテスト用グローバルを追加する", () => {
+    const biome = () => JSON.parse(planConfigFiles(dir, ["biome"]).files[0].content);
+    expect(biome().overrides).toBeUndefined();
+    apply("vitest");
+    expect(biome().overrides[0].javascript.globals).toEqual(
+      expect.arrayContaining(["test", "expect", "beforeEach", "vi"]),
+    );
+    fs.writeFileSync(file("vitest.config.ts"), "export default {test:{globals:false}}");
+    expect(biome().overrides).toBeUndefined();
   });
 
   it("dry-run でも新規 .gitignore を反映した Biome 設定を計画する", () => {
@@ -216,6 +227,27 @@ describe("config files", () => {
     expect(() => planConfigFiles(dir, ["typescript"], status)).toThrow("状態が変わりました");
     expect(applyConfigFile(plan.files[0], dir, plan)).toMatchObject({ success: false });
     expect(read("tsconfig.json")).toBe(original);
+  });
+
+  it("上書きの途中で失敗しても元の内容を保持し、再試行時に権限を引き継ぐ", () => {
+    options = { overwrite: true };
+    fs.writeFileSync(file("mise.toml"), "original", { mode: 0o600 });
+    const mode = fs.statSync(file("mise.toml")).mode;
+    const write = fs.writeFileSync;
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementationOnce((fd) => {
+      write(fd, "partial");
+      throw new Error("disk full");
+    });
+    try {
+      expect(apply("mise")).toMatchObject({ success: false, error: "disk full" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(read("mise.toml")).toBe("original");
+    expect(fs.readdirSync(dir)).toEqual(["mise.toml"]);
+    expect(apply("mise").success).toBe(true);
+    expect(fs.statSync(file("mise.toml")).mode).toBe(mode);
+    expect(read("mise.toml")).toContain("[tools]");
   });
 
   it("計画後に作成された設定ファイルを上書きしない", () => {

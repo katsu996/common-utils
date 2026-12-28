@@ -36,8 +36,34 @@ const CONFIG_FILES = [
     source: path.resolve(packageRoot, "biome.base.jsonc"),
     destination: "biome.jsonc",
     candidates: ["biome.json", "biome.jsonc"],
-    contentModifier(content, { useIgnoreFile }) {
-      return setJsonValue(content, ["vcs", "useIgnoreFile"], useIgnoreFile);
+    contentModifier(content, { useIgnoreFile, vitestGlobals }) {
+      const config = setJsonValue(content, ["vcs", "useIgnoreFile"], useIgnoreFile);
+      if (!vitestGlobals) return config;
+      const globals = [
+        "suite",
+        "test",
+        "describe",
+        "it",
+        "chai",
+        "expect",
+        "assert",
+        "expectTypeOf",
+        "assertType",
+        "vitest",
+        "vi",
+        "beforeAll",
+        "afterAll",
+        "beforeEach",
+        "afterEach",
+        "onTestFinished",
+        "onTestFailed",
+        "aroundEach",
+        "aroundAll",
+      ];
+      const includes = ["**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mjsx,mts,mtsx,cjs,cjsx,cts,ctsx}"];
+      return setJsonValue(config, ["overrides"], [{ includes, javascript: { globals } }], {
+        formattingOptions: { insertSpaces: true, tabSize: 2 },
+      });
     },
     dependencies: ["@biomejs/biome"],
     scripts: {

@@ -1,3 +1,4 @@
+/** @returns {import('./config-files').FileChange & {added: string[]}} */
 function planGitignore(template, content) {
   // Git は先頭の BOM を無視する。追記先のバイト列は変更しない。
   const normalized = (content ?? "").replace(/^\uFEFF/, "");

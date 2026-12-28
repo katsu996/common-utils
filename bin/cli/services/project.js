@@ -3,8 +3,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { readPackageJson, planPackageJson, updatePackageJson } = require("../package");
 const { log } = require("@clack/prompts");
-const { theme } = require("../ui/theme");
-const { showPackageUpdate } = require("../ui/display");
 const { applyConfigFile } = require("../config-files");
 const { getConfig } = require("../config-files-data");
 const { hasProjectReferences, planConfigFiles } = require("../config-plan");
@@ -14,7 +12,7 @@ const { collectDependencies, dependencySpec, verifyInstalledVitest } = require("
  * @typedef {{status?: import('../config-files').ConfigFileStatus[], isNew?: boolean, dryRun?: boolean, skipInstall?: boolean}} ProjectOptions
  * @typedef {Object} ProjectResult
  * @property {import('../config-files').ConfigFileResult[]} results
- * @property {Record<string, string>} [scripts]
+ * @property {import('../package').PackageUpdate} [packageUpdate]
  * @property {string} [error]
  */
 
@@ -59,7 +57,7 @@ function createProjectService(dependencies = {}) {
       throw new Error(`空のディレクトリを指定してください: ${dir}`);
     }
     if (dryRun) {
-      logRef.info(theme.warning(`[DRY RUN] pnpm create vite ${projectName} --no-immediate`));
+      logRef.info(`[DRY RUN] pnpm create vite ${projectName} --no-immediate`);
       return {};
     }
     logRef.info("Viteプロジェクトを作成中...");
@@ -85,7 +83,7 @@ function createProjectService(dependencies = {}) {
       ? ["add", "-D", "--save-exact", ...dependenciesToInstall]
       : ["install"];
     if (dryRun) {
-      logRef.info(theme.warning(`[DRY RUN] pnpm ${args.join(" ")}`));
+      logRef.info(`[DRY RUN] pnpm ${args.join(" ")}`);
       return false;
     }
     logRef.info("依存関係をインストール中...");
@@ -118,6 +116,7 @@ function createProjectService(dependencies = {}) {
       updateManifest && planPackageJson(projectDir, config, pkg, options.isNew).changed;
     if ((changed || missing.length) && !(options.isNew && options.dryRun)) {
       fs.accessSync(path.join(projectDir, "package.json"), fs.constants.W_OK);
+      fs.accessSync(projectDir, fs.constants.W_OK);
     }
     return { config, missing, warnings, updateManifest };
   }
@@ -145,12 +144,13 @@ function createProjectService(dependencies = {}) {
       }
       if (!updateManifest) return { results };
       // pnpm 実行中に変更された参照と依存を反映する。
-      if (installed && selected.includes("typescript"))
-        config.hasReferences = hasProjectReferences(projectDir);
-      const update = updatePackageJson(projectDir, config, options.isNew, installed);
+      const manifestPlan =
+        installed && selected.includes("typescript")
+          ? { ...config, hasReferences: hasProjectReferences(projectDir) }
+          : config;
+      const update = updatePackageJson(projectDir, manifestPlan, options.isNew, installed);
       if (!update.success) return { results, error: `package.json: ${update.error}` };
-      showPackageUpdate(update, options.isNew, logRef);
-      return { results, scripts: update.scripts };
+      return { results, packageUpdate: update };
     } catch (error) {
       return { results, error: error.message };
     }

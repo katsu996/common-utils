@@ -45,9 +45,10 @@ pnpm dlx @katsu996/common-utils update -c typescript,biome,vitest
 
 ### `update` — 既存プロジェクト
 
-- 読み取り可能な正しい `package.json` が必要です。依存バージョンやスクリプトの値が文字列でない場合や、ルートの `scripts` または `type` が重複する場合は書き込み前に中止します。対話画面の初期選択は既存の設定のみです。Linter がなければ「使用しない」が既定で、Linter だけの導入も可能です。
+- 読み取り可能な正しい `package.json` が必要です。依存バージョンやスクリプトの値が文字列でない場合や、ルートの `scripts`、`type`、`devDependencies`、`dependencies`、`optionalDependencies`、`peerDependencies` のいずれかが重複する場合は書き込み前に中止します。対話画面の初期選択は既存の設定のみです。Linter がなければ「使用しない」が既定で、Linter だけの導入も可能です。
 - 既存設定は既定で保持します。置換する場合はバックアップを取り、`katsu-config update -c mise --overwrite --dry-run` のように対象を絞ってから `--dry-run` を外してください。別拡張子の Vite/Vitest 設定、`biome.json`、`oxlint.config.ts` は置換しません。
 - 対話で選択を確定した後に `package.json` を再読み込みし、最新の依存とスクリプトを保持します。書き込み前に全選択設定のファイル種別、変更の有無、依存とスクリプトの追加条件を確認し、必要なテンプレートを読み込みます。選択後の設定ファイルの編集や差し替えを検出した場合は中止します。`package.json` に変更が必要な場合は、`--dry-run` でも設定の適用前に書き込み権限を確認します。書き込み直前にも設定を再確認し、依存導入後は最新の `package.json` と `tsconfig.json` のプロジェクト参照からスクリプトの追加条件を再判定します。
+- CLI が既存設定を上書きする場合と `package.json` にスクリプトや `type` を追加する場合は、同じディレクトリの一時ファイルに書き込み、元ファイルの変更を再確認してから置換します。ファイルと親ディレクトリの両方に書き込み権限が必要です。新規作成、`.gitignore` の追記、pnpm 自身による書き込みはこの置換の対象外です。
 - インストールに失敗したら原因を解消し、同じ ID で `update` を再実行します。既存設定でも不足する依存やスクリプトを補完します。ファイルの書き込みやパッケージの更新に失敗した場合、終了コードは `1` です。適用済みの変更は自動的には元に戻りません。
 
 ## 設定一覧（`list`）
@@ -72,7 +73,7 @@ CLI の生成ファイルは独立したコピーです。既存プロジェク�
 - **pnpm Catalogs**: `catalog:` と `catalog:名前` はインストール済みの実体を互換性の判定に使います。カタログの内容は直接解析しないため、カタログ変更後や未導入の場合は先に `pnpm install` を実行してください。宣言自体は変更しません。
 - **Vitest 3 と TypeScript**: `typescript` 単独でも既存の Vitest との互換性を判定します。判定に使う Vitest や TypeScript の実体が宣言の固定値または範囲と異なる場合は、先に `pnpm install` を実行してください。Vitest 3 を検出した場合、新規の TypeScript は `6.0.3` を使用します。TypeScript 7 では `@types/chai` と `containSubset` の型定義が衝突するためです。既存の TypeScript 7 は変更せず警告します。必要に応じて Vitest とカバレッジを一緒に 4 系へ更新するか、TypeScript 6.0.3 を使用してください。
 - **カバレッジ**: Vitest と `@vitest/coverage-v8` の一方があれば、その固定バージョンまたは宣言範囲を満たすインストール済みバージョンに合わせて他方を追加します。古い `node_modules` などで特定できないときは先に `pnpm install` を実行してください。各パッケージのインストール済みバージョンが宣言の固定値または範囲を満たすかを確認し、両方がインストール済みなら実体同士も比較します。不一致が判明した場合は `--skip-install` でも自動変更せずに中止します。依存導入後にも両者のバージョンを確認します。
-- **Biome**: `biome.json` と `biome.jsonc` が両方ある場合は Biome と同じく `biome.json` を優先し、`--overwrite` でもどちらも変更しません。
+- **Biome**: `biome.json` と `biome.jsonc` が両方ある場合は Biome と同じく `biome.json` を優先し、`--overwrite` でもどちらも変更しません。Vitest 設定をテンプレートから生成する場合、または既存の Vitest 設定がテンプレートと一致する場合、生成する `biome.jsonc` では `*.test.*` と `*.spec.*` に限り Vitest のグローバル API を許可します。既存の Biome 設定を保持する場合は[手動設定例](../configuration/biome.md#vitest-のグローバル-api)を参照してください。
 - **OXC**: `.oxlintrc.json` と `oxlint.config.ts` が両方ある場合、`oxc` を選択すると書き込み前に中止します。どちらか一方だけを残してください。生成する Oxlint 設定で `node_modules`、`dist`、`build`、`coverage` を除外します。`.gitignore` は不要です。
 - **Git**: `gitignore` 選択時のみ `.gitignore` を作成・追記し、`--dry-run` では追加予定を表示します。先頭の UTF-8 BOM は判定時に無視します。既存の `!` で始まる例外を無効にしないよう、否定パターンがある場合は追記を保留します。表示された候補を確認して必要な行だけ手動で追加してください。
 

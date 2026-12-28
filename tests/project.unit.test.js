@@ -192,19 +192,14 @@ describe("project service", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
-  it("プロジェクト参照に対応しない TypeScript では一度だけ警告しスクリプトを追加しない", async () => {
+  it("プロジェクト参照に対応しない TypeScript では未対応を返しスクリプトを追加しない", async () => {
     const pkg = { devDependencies: { typescript: "5.5.4" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
     fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const result = await service.applyProject(dir, ["typescript"], pkg, { skipInstall: true });
-      expect(result.error).toBeUndefined();
-      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TypeScript 5.6"));
-      expect(JSON.parse(read("package.json"))).toEqual(pkg);
-    } finally {
-      warn.mockRestore();
-    }
+    const result = await service.applyProject(dir, ["typescript"], pkg, { skipInstall: true });
+    expect(result.error).toBeUndefined();
+    expect(result.packageUpdate.unsupported).toBe(true);
+    expect(JSON.parse(read("package.json"))).toEqual(pkg);
   });
 
   it("導入後に解決された TypeScript でプロジェクト参照用スクリプトを再判定する", async () => {
@@ -214,7 +209,7 @@ describe("project service", () => {
     const applying = service.applyProject(dir, ["typescript"], pkg);
     installMockDependency(dir, "typescript", "5.9.3");
     child.emit("close", 0);
-    expect((await applying).scripts["type-check"]).toBe("tsc -b --noEmit");
+    expect((await applying).packageUpdate.scripts["type-check"]).toBe("tsc -b --noEmit");
   });
 
   it.each([true, false])(
@@ -227,7 +222,7 @@ describe("project service", () => {
       const applying = service.applyProject(dir, ["typescript"], pkg);
       fs.writeFileSync(file("tsconfig.json"), references ? config : "{}");
       child.emit("close", 0);
-      expect((await applying).scripts["type-check"]).toBe(
+      expect((await applying).packageUpdate.scripts["type-check"]).toBe(
         references ? "tsc -b --noEmit" : "tsc --noEmit",
       );
     },
@@ -313,7 +308,7 @@ describe("project service", () => {
           skipInstall: true,
         });
         expect(result.error).toBeUndefined();
-        expect(logRef.warning).toHaveBeenCalledWith(expect.stringContaining("custom"));
+        expect(result.packageUpdate.warnings).toEqual([expect.stringContaining("custom")]);
       } finally {
         spy.mockRestore();
       }

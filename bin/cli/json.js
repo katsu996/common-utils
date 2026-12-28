@@ -1,7 +1,7 @@
 const { applyEdits, findNodeAtLocation, modify, parseTree } = require("jsonc-parser");
 
-function setJsonValue(text, path, value) {
-  return applyEdits(text, modify(text, path, value, {}));
+function setJsonValue(text, path, value, options = {}) {
+  return applyEdits(text, modify(text, path, value, options));
 }
 
 // 追加位置の前後にある既存の行は再整形しない。数値の表記や改行もそのまま残す。
