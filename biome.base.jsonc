@@ -3,10 +3,7 @@
   "files": {
     "includes": [
       "**/src/**/*",
-      "**/*.js",
-      "**/*.ts",
-      "**/*.jsx",
-      "**/*.tsx",
+      "**/*.{js,jsx,ts,tsx,mjs,mjsx,mts,mtsx,cjs,cjsx,cts,ctsx}",
       "**/*.json",
       "**/*.jsonc",
       "**/*.html",

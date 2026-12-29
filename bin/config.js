@@ -20,6 +20,7 @@ function createProgram(dependencies = {}) {
     processRef = process,
   } = dependencies;
 
+  /** @type {import('./cli/services/project').CliOptions} */
   let options;
   setupProcessHandlersFn();
   programRef

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { createTempDirectory } from "./temp-directory";
+import { createTestProject, writeSolution } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
 const { planConfigFiles } = require("../bin/cli/config-plan");
@@ -13,10 +13,7 @@ const {
 } = require("../bin/cli/config-files");
 
 describe("config files", () => {
-  let dir;
-  const file = (name) => path.join(dir, name);
-  const read = (name) => fs.readFileSync(file(name), "utf8");
-  let options;
+  let dir, file, read, options;
   function apply(id, selected = [id]) {
     const plan = planConfigFiles(
       dir,
@@ -31,7 +28,7 @@ describe("config files", () => {
     );
   }
   beforeEach(() => {
-    dir = createTempDirectory();
+    ({ dir, file, read } = createTestProject());
     options = {};
   });
 
@@ -157,6 +154,34 @@ describe("config files", () => {
     expect(planConfigFiles(dir, ["vitest"]).warning).toBeUndefined();
     fs.writeFileSync(file("tsconfig.json"), "{");
     expect(() => planConfigFiles(dir, ["typescript"])).toThrow("tsconfig.json");
+  });
+
+  it.each(['{"references": [', "null", "[]", "true"])("不正な tsconfig を拒否する: %s", (raw) => {
+    fs.writeFileSync(file("tsconfig.json"), raw);
+    expect(() => planConfigFiles(dir, ["typescript"])).toThrow("tsconfig.json");
+  });
+
+  it.each([
+    ['{"files":[],"references":[{"path":"./app"}]}', "{}", "solution"],
+    [
+      '{"files":[],"references":[{"path":"./app/tsconfig.json"}]}',
+      '{/* JSONC */ "references":[],}',
+      "solution",
+    ],
+    ['{"references":[{"path":"./app"}]}', "{}", "unsupported"],
+    ['{"files":[],"include":["*.ts"],"references":[{"path":"./app"}]}', "{}", "unsupported"],
+    ['{"files":[],"references":[{"path":"./missing"}]}', "{}", "unsupported"],
+    ['{"files":[],"references":[{"path":"./app"}]}', "{", "unsupported"],
+    [
+      '{"files":[],"references":[{"path":"./app"}]}',
+      '{"references":[{"path":"../lib"}]}',
+      "unsupported",
+    ],
+  ])("参照の構成を判定する: %s / %s", (root, app, expected) => {
+    writeSolution(dir);
+    fs.writeFileSync(file("tsconfig.json"), root);
+    fs.writeFileSync(file("app/tsconfig.json"), app);
+    expect(planConfigFiles(dir, ["typescript"]).referenceMode).toBe(expected);
   });
 
   it("独自の Vitest 設定ではグローバル型を仮定しない", () => {

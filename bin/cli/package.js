@@ -2,10 +2,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { applyEdits, format, parseTree } = require("jsonc-parser");
 const { getConfig } = require("./config-files-data");
-const { dependencyKeys, supportsBuildMode } = require("./dependencies");
+const { dependencyKeys, supportsBuildMode, verifyInstalledVitest } = require("./dependencies");
+const { readReferenceMode } = require("./config-plan");
 const { replaceFile, sameFile } = require("./utils/file-write");
 const { insertProperties, setJsonValue } = require("./json");
 
+/** @typedef {import('./dependencies').Manifest} Manifest */
+/** @returns {{text: string, pkg: Manifest, stat: import('node:fs').BigIntStats}} */
 function readManifest(projectDir) {
   const file = path.join(projectDir, "package.json");
   try {
@@ -39,52 +42,69 @@ function readPackageJson(projectDir) {
   return readManifest(projectDir).pkg;
 }
 
-/** @param {Pick<import('./config-plan').ConfigPlan, 'selected' | 'hasReferences'>} plan */
-function collectScripts({ selected, hasReferences }, projectDir, pkg) {
-  /** @type {Record<string, string>} */
-  const scripts = {};
-  for (const id of selected) {
-    const config = getConfig(id);
-    Object.assign(scripts, config.scripts);
-    if (hasReferences && config.referenceScript) {
-      if (supportsBuildMode(pkg, projectDir)) scripts["type-check"] = config.referenceScript;
-      else delete scripts["type-check"];
-    }
-  }
-  return scripts;
+/** @param {import('./config-plan').ReferenceMode} mode @param {Manifest} pkg @param {string} [plannedVersion] */
+function referenceWarning(mode, pkg, dir, plannedVersion) {
+  if (mode === "none") return;
+  if (!supportsBuildMode(pkg, dir, plannedVersion))
+    return "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません";
+  if (mode !== "solution")
+    return "参照構成が tsc -b --noEmit に対応するか確認できません。type-check は手動で設定してください";
 }
 
-/** @param {Pick<import('./config-plan').ConfigPlan, 'selected' | 'hasReferences'>} plan */
-function planPackageJson(dir, plan, pkg, isNew = false) {
-  const scripts = collectScripts(plan, dir, pkg);
+/**
+ * @param {Pick<import('./config-plan').ConfigPlan, 'selected' | 'referenceMode'>} plan
+ * @param {Manifest} pkg
+ * @param {string} [plannedTypeScript]
+ */
+function planPackageJson(dir, plan, pkg, isNew = false, plannedTypeScript) {
+  /** @type {Record<string, string>} */
+  const scripts = {};
   /** @type {Record<string, string>} */
   const additions = {};
   /** @type {string[]} */
   const warnings = [];
-  for (const [name, command] of Object.entries(scripts)) {
-    const existing = pkg.scripts?.[name];
-    if (existing === undefined) additions[name] = command;
-    else if (existing !== command) {
-      warnings.push(
-        `スクリプト "${name}" は既に存在するため上書きしませんでした (既存: ${existing})`,
-      );
-      delete scripts[name];
+  const warning = referenceWarning(plan.referenceMode, pkg, dir, plannedTypeScript);
+  for (const id of plan.selected) {
+    const config = getConfig(id);
+    for (const [name, defaultCommand] of Object.entries(config.scripts)) {
+      const existing = pkg.scripts?.[name];
+      const referenceScript =
+        name === "type-check" && plan.referenceMode !== "none" && config.referenceScript;
+      if (referenceScript && warning) continue;
+      const command = referenceScript || defaultCommand;
+      if (existing !== undefined && existing !== command) {
+        warnings.push(
+          `スクリプト "${name}" は既に存在するため上書きしませんでした (既存: ${existing})`,
+        );
+        continue;
+      }
+      scripts[name] = command;
+      if (existing === undefined) additions[name] = command;
     }
   }
-  const unsupported =
-    plan.hasReferences &&
-    plan.selected.includes("typescript") &&
-    !scripts["type-check"] &&
-    pkg.scripts?.["type-check"] === undefined;
   const addType = isNew && pkg.type == null;
   return {
     scripts,
     additions,
     warnings,
-    unsupported,
+    typeCheckWarning: pkg.scripts?.["type-check"] === undefined ? warning : undefined,
     addType,
     changed: addType || Object.keys(additions).length > 0,
   };
+}
+
+/** @param {import('./config-plan').ConfigPlan} plan @param {Manifest} pkg @param {ReturnType<typeof import('./dependencies').planDependencies>} dependencies */
+function preparePackageJson(dir, plan, pkg, dependencies, isNew = false) {
+  const needsScripts = plan.selected.some((id) => Object.keys(getConfig(id).scripts).length > 0);
+  const changes =
+    isNew || needsScripts
+      ? planPackageJson(dir, plan, pkg, isNew, dependencies.plannedTypeScript)
+      : undefined;
+  if ((changes?.changed || dependencies.missing.length) && !(isNew && plan.dryRun)) {
+    fs.accessSync(path.join(dir, "package.json"), fs.constants.W_OK);
+    fs.accessSync(dir, fs.constants.W_OK);
+  }
+  return changes;
 }
 
 /** @param {ReturnType<typeof planPackageJson>} changes */
@@ -121,7 +141,13 @@ function updatePackageJson(dir, plan, isNew = false, installed = false) {
   try {
     // pnpm やユーザーが更新した宣言とスクリプトを保持する。
     const manifest = isNew && plan.dryRun ? undefined : readManifest(dir);
-    const changes = planPackageJson(dir, plan, manifest?.pkg ?? {}, isNew);
+    const pkg = manifest?.pkg ?? {};
+    if (installed && plan.selected.includes("vitest")) verifyInstalledVitest(dir, pkg);
+    const current =
+      installed && plan.selected.includes("typescript")
+        ? { ...plan, referenceMode: readReferenceMode(dir) }
+        : plan;
+    const changes = planPackageJson(dir, current, pkg, isNew);
     if (manifest && changes.changed && !plan.dryRun) {
       const { text, pkg, stat } = manifest;
       const target = path.join(dir, "package.json");
@@ -138,4 +164,4 @@ function updatePackageJson(dir, plan, isNew = false, installed = false) {
   }
 }
 
-module.exports = { readPackageJson, collectScripts, planPackageJson, updatePackageJson };
+module.exports = { readPackageJson, planPackageJson, preparePackageJson, updatePackageJson };

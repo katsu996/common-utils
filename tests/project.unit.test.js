@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
+import {
+  createTestProject,
+  installMockDependency,
+  writePackageJson,
+  writeSolution,
+} from "./temp-directory";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -10,11 +15,9 @@ const { createProjectService } = require("../bin/cli/services/project");
 const { checkConfigFileStatus } = require("../bin/cli/config-files");
 
 describe("project service", () => {
-  let dir, child, spawnFn, logRef, processRef, service;
-  const file = (name) => path.join(dir, name);
-  const read = (name) => fs.readFileSync(file(name), "utf8");
+  let dir, file, read, child, spawnFn, logRef, processRef, service;
   beforeEach(() => {
-    dir = createTempDirectory();
+    ({ dir, file, read } = createTestProject());
     child = new EventEmitter();
     spawnFn = vi.fn(() => child);
     logRef = { info: vi.fn(), success: vi.fn(), warning: vi.fn() };
@@ -106,10 +109,38 @@ describe("project service", () => {
     );
   });
 
+  it.each([true, false])(
+    "TypeScript 未宣言時は導入予定がある場合だけ参照用コマンドを提案する: skipInstall=%s",
+    async (skipInstall) => {
+      writePackageJson(dir, {});
+      writeSolution(dir);
+      const { packageUpdate } = await service.applyProject(
+        dir,
+        ["typescript"],
+        {},
+        { skipInstall, dryRun: true },
+      );
+      expect(packageUpdate.scripts["type-check"]).toBe(skipInstall ? undefined : "tsc -b --noEmit");
+      expect(read("package.json")).toBe("{}");
+    },
+  );
+
+  it("導入中に参照先が別プロジェクトを参照し始めたら type-check を追加しない", async () => {
+    const pkg = { devDependencies: { typescript: "7.0.2" } };
+    writePackageJson(dir, pkg);
+    writeSolution(dir);
+    const applying = service.applyProject(dir, ["typescript"], pkg);
+    fs.writeFileSync(file("app/tsconfig.json"), '{"references":[{"path":"../lib"}]}');
+    child.emit("close", 0);
+    const { packageUpdate } = await applying;
+    expect(packageUpdate.typeCheckWarning).toContain("手動");
+    expect(JSON.parse(read("package.json"))).toEqual(pkg);
+  });
+
   it("update は不足依存がなければ起動せず、既存設定にもスクリプトを補う", async () => {
     const pkg = { devDependencies: { typescript: "5.6.3", "@types/node": "22" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
-    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    writeSolution(dir);
     const result = await service.applyProject(dir, ["typescript"], pkg);
     expect(result.results[0]).toMatchObject({ action: "keep" });
     expect(spawnFn).not.toHaveBeenCalled();
@@ -195,17 +226,17 @@ describe("project service", () => {
   it("プロジェクト参照に対応しない TypeScript では未対応を返しスクリプトを追加しない", async () => {
     const pkg = { devDependencies: { typescript: "5.5.4" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
-    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    writeSolution(dir);
     const result = await service.applyProject(dir, ["typescript"], pkg, { skipInstall: true });
     expect(result.error).toBeUndefined();
-    expect(result.packageUpdate.unsupported).toBe(true);
+    expect(result.packageUpdate.typeCheckWarning).toContain("TypeScript 5.6");
     expect(JSON.parse(read("package.json"))).toEqual(pkg);
   });
 
   it("導入後に解決された TypeScript でプロジェクト参照用スクリプトを再判定する", async () => {
     const pkg = { devDependencies: { typescript: "^5.5.0" } };
     fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
-    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    writeSolution(dir);
     const applying = service.applyProject(dir, ["typescript"], pkg);
     installMockDependency(dir, "typescript", "5.9.3");
     child.emit("close", 0);
@@ -217,7 +248,8 @@ describe("project service", () => {
     async (references) => {
       const pkg = { devDependencies: { typescript: "7.0.2" } };
       writePackageJson(dir, pkg);
-      const config = '{"files":[],"references":[{"path":"./app"}]}';
+      writeSolution(dir);
+      const config = read("tsconfig.json");
       fs.writeFileSync(file("tsconfig.json"), references ? "{}" : config);
       const applying = service.applyProject(dir, ["typescript"], pkg);
       fs.writeFileSync(file("tsconfig.json"), references ? config : "{}");

@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { createTempDirectory, installMockDependency } from "./temp-directory";
 
 const require = createRequire(import.meta.url);
-const { collectDependencies } = require("../bin/cli/dependencies");
+const { planDependencies } = require("../bin/cli/dependencies");
+const collectDependencies = (...args) => planDependencies(...args).missing;
 const { devDependencies: versions } = require("../package.json");
 
 describe("dependencies", () => {
@@ -47,6 +48,19 @@ describe("dependencies", () => {
     expect(collectDependencies(["typescript"], { devDependencies }, dir, { warn })).toEqual([
       `@types/node@${versions["@types/node"]}`,
     ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("containSubset"));
+  });
+
+  it.each([
+    ["^3 || ^4", "3.2.6"],
+    ["3.2.6", "^3 || ^4"],
+  ])("導入省略時も範囲より確定版を優先する: %s / %s", (vitest, provider) => {
+    const warn = vi.fn();
+    const devDependencies = { vitest, "@vitest/coverage-v8": provider, typescript: "7.0.2" };
+    collectDependencies(["vitest"], { devDependencies }, createTempDirectory(), {
+      skipInstall: true,
+      warn,
+    });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("containSubset"));
   });
 

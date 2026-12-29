@@ -32,7 +32,7 @@ describe("config CLI", () => {
       "node",
       "katsu-config",
       "--config",
-      "typescript, vite, ,vitest",
+      "typescript, vite, ,vitest,typescript",
       "--dry-run",
       "--skip-install",
       "update",

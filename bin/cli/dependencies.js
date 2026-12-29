@@ -6,7 +6,13 @@ const { getConfig } = require("./config-files-data");
 
 const coverage = "@vitest/coverage-v8";
 
+/**
+ * @typedef {"devDependencies" | "dependencies" | "optionalDependencies" | "peerDependencies"} DependencyKey
+ * @typedef {Partial<Record<DependencyKey | "scripts", Record<string, string>>> & {type?: string | null}} Manifest
+ * @typedef {{skipInstall?: boolean, warn?: (message: string) => void}} DependencyOptions
+ */
 // 複数の欄に同じ依存があるときの優先順。
+/** @type {DependencyKey[]} */
 const dependencyKeys = [
   "devDependencies",
   "dependencies",
@@ -14,7 +20,7 @@ const dependencyKeys = [
   "peerDependencies",
 ];
 
-/** @returns {string | undefined} */
+/** @param {Manifest} pkg @param {string} name @returns {string | undefined} */
 function dependencySpec(pkg, name) {
   for (const key of dependencyKeys) {
     const spec = pkg[key]?.[name];
@@ -57,10 +63,12 @@ function dependencyVersion(pkg, projectDir, name, { checkUndeclared = false } = 
   return { spec, installed, version };
 }
 
-function supportsBuildMode(pkg, projectDir) {
+/** @param {Manifest} pkg @param {string} projectDir @param {string} [plannedVersion] */
+function supportsBuildMode(pkg, projectDir, plannedVersion) {
   const { spec, version } = dependencyVersion(pkg, projectDir, "typescript");
+  if (spec === undefined) return !!plannedVersion && semver.gte(plannedVersion, "5.6.0");
   if (version) return semver.gte(version, "5.6.0");
-  return spec === undefined || (semver.validRange(spec) && semver.subset(spec, ">=5.6.0"));
+  return !!semver.validRange(spec) && semver.subset(spec, ">=5.6.0");
 }
 
 function checkPair(runner, provider) {
@@ -96,15 +104,17 @@ function resolveVitestVersion({ runner, provider }, { skipInstall }) {
     }
     return runner.version ?? runner.spec;
   }
-  if (skipInstall) return runner.version ?? runner.spec ?? provider.version ?? provider.spec;
+  const resolved = runner.version ?? provider.version;
+  if (skipInstall) return resolved ?? runner.spec ?? provider.spec;
   if ([runner, provider].some(({ spec, version }) => spec !== undefined && !version)) {
     throw new Error(
       `vitest と ${coverage} のバージョンを特定できません。pnpm install 後に再実行してください`,
     );
   }
-  return runner.version ?? provider.version ?? versions.vitest;
+  return resolved ?? versions.vitest;
 }
 
+/** @param {string[]} selected @param {Manifest} pkg @param {string} projectDir @param {Required<DependencyOptions>} options */
 function compatibleVersions(selected, pkg, projectDir, { skipInstall, warn }) {
   const includeCoverage = selected.includes("vitest");
   if (!selected.includes("typescript") && !includeCoverage) return versions;
@@ -128,25 +138,28 @@ function compatibleVersions(selected, pkg, projectDir, { skipInstall, warn }) {
   return { ...pinned, typescript: "6.0.3" };
 }
 
-/** @param {string[]} selected @param {{skipInstall?: boolean, warn?: (message: string) => void}} options */
-function collectDependencies(selected, pkg = {}, projectDir = process.cwd(), options = {}) {
+/** @param {string[]} selected @param {Manifest} pkg @param {DependencyOptions} options */
+function planDependencies(selected, pkg = {}, projectDir = process.cwd(), options = {}) {
   const { skipInstall = false, warn = console.warn } = options;
   const pinned = compatibleVersions(selected, pkg, projectDir, { skipInstall, warn });
-  if (skipInstall) return [];
+  if (skipInstall) return { missing: [], plannedTypeScript: undefined };
   const missing = new Set();
   for (const id of selected) {
     const file = getConfig(id);
     for (const dep of file.dependencies) {
       if (dependencySpec(pkg, dep) !== undefined) continue;
       if (!pinned[dep]) throw new Error(`依存関係 "${dep}" のバージョンを解決できませんでした`);
-      missing.add(`${dep}@${pinned[dep]}`);
+      missing.add(dep);
     }
   }
-  return [...missing];
+  return {
+    missing: [...missing].map((name) => `${name}@${pinned[name]}`),
+    plannedTypeScript: missing.has("typescript") ? pinned.typescript : undefined,
+  };
 }
 
 module.exports = {
-  collectDependencies,
+  planDependencies,
   dependencyKeys,
   dependencySpec,
   supportsBuildMode,

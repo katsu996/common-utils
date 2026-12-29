@@ -16,16 +16,20 @@ describe("package utilities", () => {
   });
 
   function update(selected, isNew = false, dryRun = false) {
-    return packageUtils.updatePackageJson(temporaryDirectory, { selected, dryRun }, isNew);
+    return packageUtils.updatePackageJson(
+      temporaryDirectory,
+      { selected, dryRun, referenceMode: "none" },
+      isNew,
+    );
   }
 
   it("プロジェクト参照には対応した TypeScript でのみビルドモードを使う", () => {
     const scripts = (typescript) =>
-      packageUtils.collectScripts(
-        { selected: ["typescript"], hasReferences: true },
+      packageUtils.planPackageJson(
         temporaryDirectory,
+        { selected: ["typescript"], referenceMode: "solution" },
         { devDependencies: { typescript } },
-      );
+      ).scripts;
     expect(scripts("5.6.3")["type-check"]).toBe("tsc -b --noEmit");
     expect(scripts("5.5.4")).not.toHaveProperty("type-check");
     expect(scripts("~5.5.0")).not.toHaveProperty("type-check");
@@ -36,9 +40,9 @@ describe("package utilities", () => {
   it("プロジェクト参照用の TypeScript の宣言と実体が異なる場合は中止する", () => {
     installMockDependency(temporaryDirectory, "typescript", "5.5.4");
     expect(() =>
-      packageUtils.collectScripts(
-        { selected: ["typescript"], hasReferences: true },
+      packageUtils.planPackageJson(
         temporaryDirectory,
+        { selected: ["typescript"], referenceMode: "solution" },
         { devDependencies: { typescript: "5.6.3" } },
       ),
     ).toThrow(/typescript.*pnpm install/);
@@ -165,14 +169,14 @@ describe("package utilities", () => {
     fs.writeFileSync(file, '{"id":9007199254740993,"scripts":{"dev":"vite"}}\n');
     const result = packageUtils.updatePackageJson(
       temporaryDirectory,
-      { selected: ["vitest"] },
+      { selected: ["oxc"], referenceMode: "none" },
       false,
       true,
     );
     expect(result.success).toBe(true);
     const text = fs.readFileSync(file, "utf8");
     expect(text).toContain('"id": 9007199254740993');
-    expect(text).toContain('    "dev": "vite",\n    "test": "vitest",\n    "test:watch":');
+    expect(text).toContain('    "dev": "vite",\n    "lint": "oxlint",\n    "lint:fix":');
   });
 
   it("新規プロジェクトの type: null はキーを重複させず更新する", () => {

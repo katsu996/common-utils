@@ -117,11 +117,7 @@ function showCompletionMessage(projectName, skipInstall) {
 /** @param {import('../package').PackageUpdate} update */
 function showPackageUpdate(update) {
   for (const warning of update.warnings) log.warning(warning);
-  if (update.unsupported) {
-    console.warn(
-      "TypeScript 5.6 以上を確認できないため、プロジェクト参照用の type-check は追加しません",
-    );
-  }
+  if (update.typeCheckWarning) console.warn(update.typeCheckWarning);
   if (!update.changed) return;
   const changes = [];
   if (Object.keys(update.additions).length) changes.push("スクリプト");
