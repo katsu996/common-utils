@@ -31,7 +31,7 @@ pnpm katsu-config -c typescript,biome,vitest
 ## 旧バージョンからの変更点
 
 - 既存の設定は既定で保持されます。置換が必要なファイルだけを `-c` で指定して `--overwrite` を付けます。特に React などの `tsconfig.json` や `vite.config.ts` はそのまま保持してください。既存の依存バージョンとスクリプトも保持されます。
-- React など `tsconfig.json` に `references` がある構成では、TypeScript 5.6 以上で `type-check` を `tsc -b --noEmit` にします。CLI は既存スクリプトを上書きしません。
+- React などの[参照専用のルートと単層の参照先](../cli/katsu-config.md#設定の組み合わせと例外)では、TypeScript 5.6 以上で `type-check` を `tsc -b --noEmit` にします。多段の参照などでは手動で設定してください。CLI は既存スクリプトを上書きしません。
 - Vitest 3 で `containSubset` の型定義が衝突する場合は、Vitest とカバレッジを同時に 4 系へ更新するか TypeScript `6.0.3` を使用してください。既存のバージョンは CLI で変更しません。
 - `oxlint.config.ts` が既にあれば `.oxlintrc.json` は作成しません。既存設定にも `ignorePatterns` で `node_modules/`、`dist/`、`build/`、`coverage/` を追加してください。
 - 以前の `oxlint.json` にカスタムルールがある場合、`.oxlintrc.json` がなければリネームし、既にある場合は必要なルールを手動で統合してください。明示的な `-c oxlint.json` の指定も更新します。

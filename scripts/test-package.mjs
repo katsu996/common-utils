@@ -21,7 +21,9 @@ function expectFailure(cwd, pattern, ...args) {
   });
   if (result.error) throw result.error;
   assert.ok(result.status && result.status > 0);
-  assert.match(`${result.stdout}\n${result.stderr}`, pattern);
+  const output = `${result.stdout}\n${result.stderr}`;
+  assert.match(output, pattern);
+  return output;
 }
 
 function packPackage() {
@@ -45,6 +47,18 @@ function testPackageExports() {
   run(app, "pnpm", "exec", "katsu-config", "list");
   const require = createRequire(join(app, "package.json"));
   const pkg = require(`${name}/package.json`);
+  const expected = [
+    ".",
+    "./math",
+    "./package.json",
+    "./biome",
+    "./mise",
+    "./oxlint",
+    "./tsconfig",
+    "./vite",
+    "./vitest",
+  ];
+  for (const key of expected) assert.ok(Object.hasOwn(pkg.exports, key), `Missing export: ${key}`);
   for (const key of Object.keys(pkg.exports)) require.resolve(name + key.slice(1));
   assert.equal(require(name).add(2, 3), 5);
   run(
@@ -82,11 +96,16 @@ function testGeneratedFormatting(linter) {
   run(dir, "pnpm", "format:check");
   if (linter === "biome") {
     mkdirSync(join(dir, "src"));
-    writeFileSync(
-      join(dir, "src/globals.test.ts"),
-      'test("one", () => {\n  expect(1).toBe(1);\n});\n',
-    );
+    mkdirSync(join(dir, "tests"));
+    const tests = ["mts", "cts", "mjs", "cjs"].map((ext) => `tests/globals.test.${ext}`);
+    for (const file of ["src/globals.test.ts", ...tests]) {
+      writeFileSync(join(dir, file), 'test("one", () => {\n  expect(1).toBe(1);\n});\n');
+    }
     run(dir, "pnpm", "check");
+    for (const file of tests) writeFileSync(join(dir, file), "debugger;\n");
+    const output = expectFailure(dir, /noDebugger/, "lint");
+    for (const file of tests) assert.ok(output.includes(file), `Not linted: ${file}`);
+    rmSync(join(dir, "tests"), { recursive: true });
     writeFileSync(join(dir, "src/app.ts"), "expect(1).toBe(1);\n");
     expectFailure(dir, /noUndeclaredVariables/, "lint");
   }

@@ -7,6 +7,7 @@ function createUpdateCommand({
   project = require("../services/project"),
   processRef = process,
 } = {}) {
+  /** @param {import('../services/project').CliOptions} options */
   return async function updateCommand(options = {}) {
     showIntro();
     const projectDir = processRef.cwd();

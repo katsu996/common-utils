@@ -8,6 +8,22 @@ const packageRoot = path.resolve(__dirname, "../..");
 // Vitest が vite.config.* にフォールバックする場合も Vitest の探索順を使う。
 const vitestExtensions = ["ts", "mts", "cts", "js", "mjs", "cjs"];
 
+/**
+ * @typedef {{vitestGlobals: boolean, useIgnoreFile: boolean}} TemplateOptions
+ * @typedef {Object} ConfigFile
+ * @property {string} id
+ * @property {string} name
+ * @property {string} source
+ * @property {string} destination
+ * @property {string[]} dependencies
+ * @property {Record<string, string>} scripts
+ * @property {"linter"} [category]
+ * @property {string[]} [candidates]
+ * @property {string[]} [fallback]
+ * @property {string} [referenceScript]
+ * @property {(content: string, options: TemplateOptions) => string} [contentModifier]
+ */
+/** @type {ConfigFile[]} */
 const CONFIG_FILES = [
   {
     id: "typescript",

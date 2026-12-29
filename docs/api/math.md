@@ -45,7 +45,7 @@ sub(0.3, 0.1); // 0.19999999999999998
 数値配列の合計を計算します。
 
 ```typescript
-function sum(values: number[]): number;
+function sum(values: readonly number[]): number;
 ```
 
 **例:**
@@ -63,7 +63,7 @@ sum([-1, 0, 1]); // 0
 数値配列の平均を計算します。空配列の場合は `0` を返します。
 
 ```typescript
-function average(values: number[]): number;
+function average(values: readonly number[]): number;
 ```
 
 **例:**

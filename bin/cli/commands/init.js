@@ -6,6 +6,7 @@ function createInitCommand({
   project = require("../services/project"),
   processRef = process,
 } = {}) {
+  /** @param {import('../services/project').CliOptions} options */
   return async function initCommand(options = {}) {
     showIntro();
     const projectName = await prompts.getProjectNameInput();

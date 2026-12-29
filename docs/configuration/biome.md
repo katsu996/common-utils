@@ -83,7 +83,7 @@
 
 ## Vitest のグローバル API
 
-CLI で Biome と Vitest の両方を生成すると、テストファイルだけに Vitest のグローバル API を許可します。既存の Biome 設定を保持する場合や共有設定を直接継承する場合は、`vitest` から明示的にインポートするか、使う名前だけを `overrides` に追加してください。通常のファイルでは `noUndeclaredVariables` を有効にしたままにできます。
+`src/` の外でも `.mts`、`.cts`、`.mjs`、`.cjs` を検査します。CLI で Biome と Vitest の両方を生成すると、テストファイルだけに Vitest のグローバル API を許可します。既存の Biome 設定を保持する場合や共有設定を直接継承する場合は、`vitest` から明示的にインポートするか、使う名前だけを `overrides` に追加してください。通常のファイルでは `noUndeclaredVariables` を有効にしたままにできます。
 
 ```jsonc
 {

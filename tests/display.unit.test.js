@@ -111,7 +111,11 @@ describe("display", () => {
 
   it("プロジェクト参照に未対応の場合は変更がなくても一度だけ警告する", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    display.showPackageUpdate({ changed: false, unsupported: true, warnings: [] });
+    display.showPackageUpdate({
+      changed: false,
+      typeCheckWarning: "TypeScript 5.6 以上が必要です",
+      warnings: [],
+    });
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("TypeScript 5.6"));
   });
 

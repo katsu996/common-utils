@@ -1,15 +1,16 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { readPackageJson, planPackageJson, updatePackageJson } = require("../package");
+const { readPackageJson, preparePackageJson, updatePackageJson } = require("../package");
 const { log } = require("@clack/prompts");
 const { applyConfigFile } = require("../config-files");
-const { getConfig } = require("../config-files-data");
-const { hasProjectReferences, planConfigFiles } = require("../config-plan");
-const { collectDependencies, dependencySpec, verifyInstalledVitest } = require("../dependencies");
+const { planConfigFiles } = require("../config-plan");
+const { planDependencies, dependencySpec } = require("../dependencies");
 
 /**
- * @typedef {{status?: import('../config-files').ConfigFileStatus[], isNew?: boolean, dryRun?: boolean, skipInstall?: boolean}} ProjectOptions
+ * @typedef {import('../dependencies').Manifest} Manifest
+ * @typedef {{config?: string[] | null, overwrite?: boolean, dryRun?: boolean, skipInstall?: boolean}} CliOptions
+ * @typedef {CliOptions & {status?: import('../config-files').ConfigFileStatus[], isNew?: boolean}} ProjectOptions
  * @typedef {Object} ProjectResult
  * @property {import('../config-files').ConfigFileResult[]} results
  * @property {import('../package').PackageUpdate} [packageUpdate]
@@ -92,10 +93,10 @@ function createProjectService(dependencies = {}) {
     return true;
   }
 
-  /** @param {string[]} selected @param {ProjectOptions} options */
+  /** @param {string[]} selected @param {Manifest} pkg @param {ProjectOptions} options */
   function planProject(projectDir, selected, pkg, options) {
     const warnings = [];
-    const missing = collectDependencies(selected, pkg, projectDir, {
+    const dependencies = planDependencies(selected, pkg, projectDir, {
       skipInstall: options.skipInstall,
       warn: (message) => warnings.push(message),
     });
@@ -110,20 +111,13 @@ function createProjectService(dependencies = {}) {
         "Vitest が依存に未登録です。グローバル型を使う前に katsu-config update -c vitest を実行してください",
       );
     }
-    const updateManifest =
-      options.isNew || selected.some((id) => Object.keys(getConfig(id).scripts).length > 0);
-    const changed =
-      updateManifest && planPackageJson(projectDir, config, pkg, options.isNew).changed;
-    if ((changed || missing.length) && !(options.isNew && options.dryRun)) {
-      fs.accessSync(path.join(projectDir, "package.json"), fs.constants.W_OK);
-      fs.accessSync(projectDir, fs.constants.W_OK);
-    }
-    return { config, missing, warnings, updateManifest };
+    const packagePlan = preparePackageJson(projectDir, config, pkg, dependencies, options.isNew);
+    return { config, missing: dependencies.missing, warnings, packagePlan };
   }
 
-  /** @param {string[]} selected @param {ProjectOptions} options @returns {Promise<ProjectResult>} */
+  /** @param {string[]} selected @param {Manifest} pkg @param {ProjectOptions} options @returns {Promise<ProjectResult>} */
   async function applyProject(projectDir, selected, pkg, options = {}) {
-    const { config, missing, warnings, updateManifest } = planProject(
+    const { config, missing, warnings, packagePlan } = planProject(
       projectDir,
       selected,
       pkg,
@@ -139,16 +133,10 @@ function createProjectService(dependencies = {}) {
     }
     try {
       const installed = await installDependencies(projectDir, missing, options);
-      if (installed && selected.includes("vitest")) {
-        verifyInstalledVitest(projectDir, readPackageJson(projectDir));
-      }
-      if (!updateManifest) return { results };
-      // pnpm 実行中に変更された参照と依存を反映する。
-      const manifestPlan =
-        installed && selected.includes("typescript")
-          ? { ...config, hasReferences: hasProjectReferences(projectDir) }
-          : config;
-      const update = updatePackageJson(projectDir, manifestPlan, options.isNew, installed);
+      if (!packagePlan) return { results };
+      if (config.dryRun)
+        return { results, packageUpdate: { ...packagePlan, success: true, dryRun: true } };
+      const update = updatePackageJson(projectDir, config, options.isNew, installed);
       if (!update.success) return { results, error: `package.json: ${update.error}` };
       return { results, packageUpdate: update };
     } catch (error) {

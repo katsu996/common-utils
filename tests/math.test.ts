@@ -54,6 +54,12 @@ describe("Math utilities", () => {
     expect(average(values)).toBe(expected);
   });
 
+  it("読み取り専用のタプルも集計できる", () => {
+    const values = [1, 2, 3] as const;
+    expect(sum(values)).toBe(6);
+    expect(average(values)).toBe(2);
+  });
+
   it("小数の加減算と合計は浮動小数点の誤差を許容する", () => {
     expect(add(1.5, 2.3)).toBeCloseTo(3.8);
     expect(add(0.1, 0.2)).toBeCloseTo(0.3, 15);

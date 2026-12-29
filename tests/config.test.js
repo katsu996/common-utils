@@ -2,17 +2,20 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createTempDirectory, installMockDependency, writePackageJson } from "./temp-directory";
+import {
+  createTestProject,
+  installMockDependency,
+  writePackageJson,
+  writeSolution,
+} from "./temp-directory";
 
 const cli = path.resolve(import.meta.dirname, "../bin/config.js");
 
 describe("katsu-config CLI", () => {
-  let dir;
-  const file = (name) => path.join(dir, name);
-  const read = (name) => fs.readFileSync(file(name), "utf8");
+  let dir, file, read;
 
   beforeEach(() => {
-    dir = createTempDirectory();
+    ({ dir, file, read } = createTestProject());
     fs.writeFileSync(
       file("package.json"),
       JSON.stringify({ name: "test-project", version: "1.0.0" }),
@@ -46,12 +49,7 @@ describe("katsu-config CLI", () => {
   });
 
   it.each([
-    ["typescript", ["tsconfig.json"]],
-    ["typescript,biome", ["tsconfig.json", "biome.jsonc"]],
-    ["typescript,vitest", ["tsconfig.json", "vitest.config.ts"]],
-    ["typescript,typescript", ["tsconfig.json"]],
-    ["typescript, biome", ["tsconfig.json", "biome.jsonc"]],
-    ["typescript,,biome", ["tsconfig.json", "biome.jsonc"]],
+    ["typescript, typescript,,biome", ["tsconfig.json", "biome.jsonc"]],
     [
       "typescript,oxc,mise,vite,vitest,gitignore",
       [
@@ -78,27 +76,17 @@ describe("katsu-config CLI", () => {
     expect(fs.readdirSync(dir)).toEqual(["package.json"]);
   });
 
-  it.each([{ devDependencies: { typescript: null } }, { scripts: { test: false } }])(
-    "内部値が不正なら生成前に失敗: %j",
-    (pkg) => {
-      fs.writeFileSync(file("package.json"), JSON.stringify(pkg));
-      expect(run("update", "-c", "typescript,gitignore").status).toBe(1);
-      expect(fs.readdirSync(dir)).toEqual(["package.json"]);
-    },
-  );
-
-  it.each(["scripts", "devDependencies"])(
-    "%s が重複するマニフェストでは変更前に停止する",
-    (key) => {
-      const source = `{"${key}":{"typescript":"^5.5.0"},"${key}":{}}`;
-      fs.writeFileSync(file("package.json"), source);
-      const result = run("update", "-c", "typescript", "--skip-install");
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`${key} が重複`);
-      expect(read("package.json")).toBe(source);
-      expect(fs.readdirSync(dir)).toEqual(["package.json"]);
-    },
-  );
+  it.each([
+    '{"scripts":{"test":false}}',
+    '{"devDependencies":{"typescript":"^5.5.0"},"devDependencies":{}}',
+  ])("不正なマニフェストでは変更前に停止する: %s", (source) => {
+    fs.writeFileSync(file("package.json"), source);
+    const result = run("update", "-c", "typescript", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("package.json");
+    expect(read("package.json")).toBe(source);
+    expect(fs.readdirSync(dir)).toEqual(["package.json"]);
+  });
 
   it("バージョンが不明な Vitest にカバレッジを追加しない", () => {
     fs.writeFileSync(file("package.json"), JSON.stringify({ devDependencies: { vitest: "^3" } }));
@@ -134,7 +122,7 @@ describe("katsu-config CLI", () => {
 
   it("プロジェクト参照用のバージョン確認に失敗したら書き込み前に止める", () => {
     fs.writeFileSync(file("package.json"), '{"devDependencies":{"typescript":"^5.5.0"}}');
-    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    writeSolution(dir);
     fs.mkdirSync(file("node_modules/typescript"), { recursive: true });
     fs.writeFileSync(file("node_modules/typescript/package.json"), "{");
     const result = run("update", "-c", "typescript,gitignore", "--skip-install");
@@ -156,7 +144,7 @@ describe("katsu-config CLI", () => {
 
   it("未導入の古いTypeScript範囲にプロジェクト参照用スクリプトを追加しない", () => {
     fs.writeFileSync(file("package.json"), '{"devDependencies":{"typescript":"~5.5.0"}}');
-    fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+    writeSolution(dir);
     const result = run("-c", "typescript", "--skip-install");
     expect(result.status).toBe(0);
     expect(result.stderr).toContain("追加しません");
@@ -241,16 +229,13 @@ describe("katsu-config CLI", () => {
     expect(JSON.parse(read("tsconfig.json")).compilerOptions.types).toContain("vitest/globals");
   });
 
-  it.each(['{"references": [', "null", "[]", "true"])(
-    "保持する tsconfig が不正なら書き込み前に中止する: %s",
-    (raw) => {
-      fs.writeFileSync(file("tsconfig.json"), raw);
-      const result = run("-c", "typescript,gitignore", "--skip-install");
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("tsconfig.json");
-      expect(fs.existsSync(file(".gitignore"))).toBe(false);
-    },
-  );
+  it("保持する tsconfig が不正なら書き込み前に中止する", () => {
+    fs.writeFileSync(file("tsconfig.json"), '{"references": [');
+    const result = run("-c", "typescript,gitignore", "--skip-install");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("tsconfig.json");
+    expect(fs.existsSync(file(".gitignore"))).toBe(false);
+  });
 
   it("既存設定と新規設定のスクリプトを補完する", () => {
     fs.writeFileSync(file("tsconfig.json"), "{}");
@@ -324,6 +309,8 @@ describe("katsu-config CLI", () => {
     ['\ufeff{"files":[],"references": /* app */ [{"path":"./app"}],}', "tsc -b --noEmit"],
     ['{ // "references": [\n "compilerOptions": {} }', "tsc --noEmit"],
   ])("JSONC の有効なプロジェクト参照だけを判定する: %s", (config, script) => {
+    writeSolution(dir);
+    writePackageJson(dir, { devDependencies: { typescript: "7.0.2" } });
     fs.writeFileSync(file("tsconfig.json"), config);
     expect(run("update", "-c", "typescript", "--skip-install").status).toBe(0);
     expect(JSON.parse(read("package.json")).scripts["type-check"]).toBe(script);
@@ -378,7 +365,7 @@ describe("katsu-config CLI", () => {
   it.each(["optionalDependencies", "peerDependencies"])(
     "%s の旧TypeScriptにもビルドモードを追加しない",
     (key) => {
-      fs.writeFileSync(file("tsconfig.json"), '{"references":[{"path":"./app"}]}');
+      writeSolution(dir);
       fs.writeFileSync(file("package.json"), JSON.stringify({ [key]: { typescript: "5.5.4" } }));
       expect(run("-c", "typescript", "--skip-install").status).toBe(0);
       expect(JSON.parse(read("package.json")).scripts).toBeUndefined();

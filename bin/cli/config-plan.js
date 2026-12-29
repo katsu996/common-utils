@@ -13,12 +13,14 @@ const { planGitignore } = require("./gitignore");
 /**
  * @typedef {import('./config-files').ConfigFileStatus} ConfigFileStatus
  * @typedef {import('./config-files').PlannedFile} PlannedFile
+ * @typedef {"none" | "solution" | "unsupported"} ReferenceMode
+ * @typedef {import('./config-files-data').TemplateOptions & {vitestWarning?: string}} ConfigContext
  * @typedef {Object} ConfigPlan
  * @property {string[]} selected
  * @property {PlannedFile[]} files
  * @property {boolean} dryRun
- * @property {boolean} [vitestGlobals]
- * @property {boolean} [hasReferences]
+ * @property {boolean} vitestGlobals
+ * @property {ReferenceMode} referenceMode
  * @property {string} [warning]
  */
 
@@ -43,29 +45,88 @@ function resolveVitestConfig(projectDir, files, vitest) {
   };
 }
 
-function analyzeTsConfig(projectDir, ts, selected, vitestGlobals) {
-  if ((!selected && !vitestGlobals) || !ts.stat?.isFile() || ts.action === "overwrite") return {};
-  const content = fs.readFileSync(path.join(projectDir, ts.destination), "utf8");
+function readTsConfig(file) {
   const errors = [];
-  const config = parse(content.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
-  if (selected && (errors.length || !config || typeof config !== "object" || Array.isArray(config)))
-    throw new Error(`${ts.destination} の JSONC を解析できません。オブジェクトが必要です`);
-  const hasReferences = Array.isArray(config?.references) && config.references.length > 0;
-  const types = config?.compilerOptions?.types;
-  if (vitestGlobals && !(Array.isArray(types) && types.includes("vitest/globals"))) {
-    return {
-      hasReferences,
-      warning:
-        "既存の tsconfig.json を保持します。Vitest のグローバル API を使う場合は対象の compilerOptions.types に vitest/globals を追加してください",
-    };
-  }
-  return { hasReferences };
+  const content = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  const config = parse(content, errors, { allowTrailingComma: true });
+  if (!errors.length && config && typeof config === "object" && !Array.isArray(config))
+    return config;
 }
 
-function hasProjectReferences(projectDir) {
+function isLeafProject(projectDir, reference) {
+  if (typeof reference?.path !== "string" || !reference.path) return false;
+  const target = path.resolve(projectDir, reference.path);
+  const file = target.endsWith(".json") ? target : path.join(target, "tsconfig.json");
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    const config = readTsConfig(file);
+    return !!config && (config.references === undefined || isEmptyArray(config.references));
+  } catch {
+    // 参照先を確認できなければスクリプトの自動追加だけを保留する。
+    return false;
+  }
+}
+
+function isEmptyArray(value) {
+  return Array.isArray(value) && value.length === 0;
+}
+
+/** @returns {ReferenceMode} */
+function referenceMode(projectDir, config) {
+  if (config.references === undefined || isEmptyArray(config.references)) return "none";
+  // ソースを持つプロジェクトからの参照に --noEmit を強制すると TS6310 になる。
+  const solution =
+    isEmptyArray(config.files) &&
+    (isEmptyArray(config.include) || (config.include === undefined && !config.extends));
+  return solution &&
+    Array.isArray(config.references) &&
+    config.references.every((ref) => isLeafProject(projectDir, ref))
+    ? "solution"
+    : "unsupported";
+}
+
+/** @param {ConfigFileStatus} ts @returns {{referenceMode: ReferenceMode, warning?: string}} */
+function analyzeTsConfig(projectDir, ts, selected, vitestGlobals) {
+  if ((!selected && !vitestGlobals) || !ts.stat?.isFile() || ts.action === "overwrite")
+    return { referenceMode: "none" };
+  const config = readTsConfig(path.join(projectDir, ts.destination));
+  if (selected && !config)
+    throw new Error(`${ts.destination} の JSONC を解析できません。オブジェクトが必要です`);
+  const types = config?.compilerOptions?.types;
+  return {
+    referenceMode: selected ? referenceMode(projectDir, config) : "none",
+    warning:
+      vitestGlobals && !(Array.isArray(types) && types.includes("vitest/globals"))
+        ? "既存の tsconfig.json を保持します。Vitest のグローバル API を使う場合は対象の compilerOptions.types に vitest/globals を追加してください"
+        : undefined,
+  };
+}
+
+function readReferenceMode(projectDir) {
   const ts = fileStatus(projectDir, getConfig("typescript"), false);
   if (!ts.stat?.isFile()) throw new Error(`${ts.destination} が通常ファイルではありません`);
-  return analyzeTsConfig(projectDir, ts, true, false).hasReferences;
+  return analyzeTsConfig(projectDir, ts, true, false).referenceMode;
+}
+
+/** @param {ConfigFileStatus[]} entries */
+function resolveConfigContext(projectDir, entries) {
+  const selected = (id) => entries.find((file) => file.id === id);
+  // 選択外の参照先には、対話開始時ではなく計画時の状態を使う。
+  const reference = (id) => selected(id) ?? fileStatus(projectDir, getConfig(id), false);
+  const typescript = !!selected("typescript");
+  const checkTypes = typescript || !!selected("vitest");
+  const biome = selected("biome");
+  const { globals, warning } =
+    checkTypes || (biome && biome.action !== "keep")
+      ? resolveVitestConfig(projectDir, entries, reference("vitest"))
+      : { globals: false };
+  const ignore = reference("gitignore").stat;
+  return {
+    vitestGlobals: globals,
+    vitestWarning: warning,
+    useIgnoreFile: !!selected("gitignore") || !!(ignore?.isFile() && ignore.size),
+    ...analyzeTsConfig(projectDir, reference("typescript"), typescript, checkTypes && globals),
+  };
 }
 
 /** @param {string[]} selected @returns {ConfigPlan} */
@@ -82,28 +143,8 @@ function planConfigFiles(
     validateDestination(projectDir, entry);
     return entry;
   });
-  // 選択外の参照先には、対話開始時ではなく計画時の状態を使う。
-  const reference = (id) =>
-    entries.find((file) => file.id === id) ?? fileStatus(projectDir, getConfig(id), false);
-  const typescript = selected.includes("typescript");
-  const checkTypes = typescript || selected.includes("vitest");
-  const generateBiome = entries.some((file) => file.id === "biome" && file.action !== "keep");
-  const { globals, warning } =
-    checkTypes || generateBiome
-      ? resolveVitestConfig(projectDir, entries, reference("vitest"))
-      : { globals: false };
-  const ts = checkTypes
-    ? analyzeTsConfig(projectDir, reference("typescript"), typescript, globals)
-    : {};
-  const ignore = reference("gitignore").stat;
-  const useIgnoreFile = selected.includes("gitignore") || !!(ignore?.isFile() && ignore.size);
-  const files = entries.map((entry) =>
-    prepareFile(projectDir, entry, {
-      vitestGlobals: globals,
-      vitestWarning: warning,
-      useIgnoreFile,
-    }),
-  );
+  const context = resolveConfigContext(projectDir, entries);
+  const files = entries.map((entry) => prepareFile(projectDir, entry, context));
   for (const file of files) {
     if (file.action === "overwrite" || file.action === "append")
       fs.accessSync(path.join(projectDir, file.destination), fs.constants.W_OK);
@@ -114,10 +155,11 @@ function planConfigFiles(
     (!dryRun || fs.existsSync(projectDir))
   )
     fs.accessSync(projectDir, fs.constants.W_OK);
-  return { selected, files, dryRun, vitestGlobals: globals, ...ts };
+  const { vitestGlobals, referenceMode, warning } = context;
+  return { selected, files, dryRun, vitestGlobals, referenceMode, warning };
 }
 
-/** @param {ConfigFileStatus} file @returns {PlannedFile} */
+/** @param {ConfigFileStatus} file @param {ConfigContext} options @returns {PlannedFile} */
 function prepareFile(projectDir, file, options) {
   if (file.id === "vitest" && options.vitestWarning)
     return { ...file, action: "keep", warning: options.vitestWarning };
@@ -134,4 +176,4 @@ function prepareFile(projectDir, file, options) {
   return { ...file, action: file.action, content };
 }
 
-module.exports = { planConfigFiles, hasProjectReferences };
+module.exports = { planConfigFiles, readReferenceMode };
