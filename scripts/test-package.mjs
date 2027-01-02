@@ -247,6 +247,10 @@ function testLegacyTypeScript() {
   writeFileSync(join(dir, "src/value.ts"), "export const value = 42;");
   writeFileSync(join(dir, "src/index.ts"), 'export {value} from "@/value";');
   apply(dir, "typescript");
+  assert.equal(
+    JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).devDependencies["@types/node"],
+    "24.19.5",
+  );
   run(dir, "pnpm", "type-check");
 }
 

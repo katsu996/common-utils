@@ -15,15 +15,15 @@
 
 ```toml
 [tools]
-node = "24.24.0"
+node = "26.15.1"
 pnpm = "12.30.0"
 bun = "1.5.0"
 ```
 
 ### node
 
-- `.node-version` と同じ Node.js `24.24.0` に固定します。
-- `devEngines.runtime.version` のみメジャー `24` を指定し、`pnpm-lock.yaml` で `24.24.0` に解決します。
+- `.node-version` と同じ Node.js `26.15.1` に固定します。
+- `devEngines.runtime.version` のみメジャー `26` を指定し、`pnpm-lock.yaml` で `26.15.1` に解決します。
 
 ### pnpm
 
@@ -37,7 +37,7 @@ bun = "1.5.0"
 
 ```toml
 [tools]
-node = "24.24.0"
+node = "26.15.1"
 pnpm = "12.30.0"
 bun = "1.5.0"
 

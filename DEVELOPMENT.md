@@ -1,6 +1,6 @@
 # 開発環境と検証
 
-`mise.toml` に従い Node.js `24.24.0`、pnpm `12.30.0`、Bun `1.5.0` を使用します。Bun は `pnpm fix` と `pnpm fix:check` 用です。
+`mise.toml` に従い Node.js `26.15.1`、pnpm `12.30.0`、Bun `1.5.0` を使用します。Bun は `pnpm fix` と `pnpm fix:check` 用です。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -17,6 +17,6 @@ pnpm test:package   # ビルド後に配布パッケージを検証（ネット�
 
 ## カバレッジ
 
-`pnpm test:coverage` と `pnpm coverage:summary` で HTML、LCOV、JSON サマリーと加重集計を確認できます。CI の Node.js 24 ジョブは Job Summary と `test-coverage-node-24` アーティファクトを出力します。Node.js 24 は公開ドライランの `prepublishOnly` で `check` と `build` を実行し、Node.js 22 では `type-check`、Bun を使う `fix:check`、テストとビルドで互換性を確認します。
+`pnpm test:coverage` と `pnpm coverage:summary` で HTML、LCOV、JSON サマリーと加重集計を確認できます。CI の Node.js 26 ジョブは Job Summary と `test-coverage-node-26` アーティファクトを出力します。Node.js 26 は公開ドライランの `prepublishOnly` で `check` と `build` を実行し、Node.js 22 / 24 では `type-check`、Bun を使う `fix:check`、テストとビルドで互換性を確認します。
 
 [コントリビューションガイド](docs/development/contributing.md) · [CLI 仕様](docs/cli/katsu-config.md) · [リリース手順](RELEASE.md)

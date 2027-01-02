@@ -67,7 +67,7 @@ CLI の生成ファイルは独立したコピーです。既存プロジェク�
 
 ### 設定の組み合わせと例外
 
-- **TypeScript**: 独立したコピーの `@/*` は TypeScript 5.4 でも使える `./src/*` に設定します。生成時に `node`、Vitest のグローバル API を使う構成では `vitest/globals` の型を有効にします。参照がなければ `tsc --noEmit` を使います。保持する設定はコメントや末尾カンマを含む JSONC として読み取り、`typescript` 選択時に解析できない場合やルートがオブジェクトでない場合は書き込み前に中止します。
+- **TypeScript**: 独立したコピーの `@/*` は TypeScript 5.4 でも使える `./src/*` に設定します。既存の TypeScript が 5.6 未満の場合、未導入の `@types/node` は互換性のため 24.19.5 を選び、既存の型依存は保持します。新規・互換性のある TypeScript では Node 26 の型を使用します。生成時に `node`、Vitest のグローバル API を使う構成では `vitest/globals` の型を有効にします。参照がなければ `tsc --noEmit` を使います。保持する設定はコメントや末尾カンマを含む JSONC として読み取り、`typescript` 選択時に解析できない場合やルートがオブジェクトでない場合は書き込み前に中止します。
 - **TypeScript のプロジェクト参照**: `tsc -b --noEmit` を追加するのは、ルートが参照専用（`files: []`、`include` なしまたは空。`extends` がある場合は `include: []` が必要）で、各参照先の JSONC を読み取れて、そこから先の参照がない場合だけです。複数段の参照などでは `TS6310` を避けるため、手動設定を案内します。TypeScript 5.6 以上と宣言または宣言を満たす実体から確認できることも必要です。新規導入のプレビューでは導入予定版を使い、導入後に再判定します。未宣言で `--skip-install` なら追加しません。既存の `type-check` は変更しません。
 - **Vitest**: 先に CLI で作成した Vitest 設定がテンプレートと同じ場合も、新規生成する `tsconfig.json` に `vitest/globals` を追加します。`--skip-install` などで Vitest が未登録のままなら、案内に従い `katsu-config update -c vitest` で導入してください。逆に既存の `tsconfig.json` を保持する場合は自動編集しません。グローバル API を使うときは、案内に従い対象の `compilerOptions.types` に `vitest/globals` を追加してください。
 - **Vite との併用**: 複数の設定がある場合、Vite は `js → mjs → ts → cjs → mts → cts`、Vitest は `ts → mts → cts → js → mjs → cjs` の順で判定します。Vitest は `vitest.config.*` がない場合も同じ順序で `vite.config.*` を探します。Vitest が読み込む Vite 設定が CLI テンプレートと異なる場合、プラグインや `test` 設定を隠さないように `vitest.config.ts` の新規作成を保留します。依存とスクリプトは補完します。必要な `test` 設定は既存の Vite 設定に追加してください。
