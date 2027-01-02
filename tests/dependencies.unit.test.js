@@ -21,6 +21,19 @@ describe("dependencies", () => {
     ]);
   });
 
+  it.each(["5.4.5", "5.5.4", "^5"])(
+    "古い TypeScript %s には Node 24 互換の型を導入する",
+    (typescript) => {
+      expect(
+        collectDependencies(
+          ["typescript"],
+          { devDependencies: { typescript } },
+          createTempDirectory(),
+        ),
+      ).toEqual(["@types/node@24.19.5"]);
+    },
+  );
+
   it("既存の依存バージョンをすべての宣言欄で保持する", () => {
     const pkg = {
       dependencies: { typescript: "^5" },

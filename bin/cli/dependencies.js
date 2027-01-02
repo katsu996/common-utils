@@ -118,14 +118,26 @@ function resolveVitestVersion({ runner, provider }, { skipInstall }) {
 function compatibleVersions(selected, pkg, projectDir, { skipInstall, warn }) {
   const includeCoverage = selected.includes("vitest");
   if (!selected.includes("typescript") && !includeCoverage) return versions;
+  const ts = selected.includes("typescript")
+    ? dependencyVersion(pkg, projectDir, "typescript")
+    : {};
+  // Node 26 declarations require the iterator types introduced by TypeScript 5.6.
+  // Preserve older compiler support and existing declarations.
+  const compatible =
+    ts.spec &&
+    (ts.version
+      ? semver.lt(ts.version, "5.6.0")
+      : !semver.validRange(ts.spec) || !semver.subset(ts.spec, ">=5.6.0"))
+      ? { ...versions, "@types/node": "24.19.5" }
+      : versions;
   const pair = includeCoverage
     ? verifyInstalledVitest(projectDir, pkg, { required: false })
     : { runner: dependencyVersion(pkg, projectDir, "vitest") };
   const vitest = resolveVitestVersion(pair, { skipInstall });
   const pinned =
     includeCoverage && vitest && !skipInstall
-      ? { ...versions, vitest, [coverage]: vitest }
-      : versions;
+      ? { ...compatible, vitest, [coverage]: vitest }
+      : compatible;
   if (!matchesMajor(vitest, "3")) return pinned;
 
   // Vitest 3 と @types/chai の containSubset 宣言は TypeScript 7 で衝突する。
